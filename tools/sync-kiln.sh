@@ -8,6 +8,7 @@ rm -rf "$here/sdk/include" "$here/sdk/cmake"
 mkdir -p "$here/sdk/include/nlohmann" "$here/sdk/cmake"
 cp -r "$kiln"/native/core/abi/. "$here/sdk/include/"
 cp "$kiln"/native/third_party/nlohmann/json.hpp "$here/sdk/include/nlohmann/"
-cp "$kiln"/managed/Kiln.Sdk/native/cmake/{KilnPlugin,clang-cl-xwin}.cmake "$here/sdk/cmake/"
+cp "$kiln"/managed/Kiln.Sdk/native/cmake/KilnPlugin.cmake "$here/sdk/cmake/"
+cp "$kiln"/native/cmake/clang-cl-xwin.cmake "$here/sdk/cmake/"  # the package has this file; the checkout's SDK folder only points to it
 git -C "$kiln" log -1 --format='Kiln %H (%cd)' --date=iso > "$here/sdk/SOURCE.txt"
 cat "$here/sdk/SOURCE.txt"
