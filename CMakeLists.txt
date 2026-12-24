@@ -31,3 +31,27 @@ target_compile_definitions(greeneye-adapter-claim PRIVATE WIN32_LEAN_AND_MEAN NO
 set_target_properties(greeneye-adapter-claim PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/mod/greeneye-adapter-claim")
 configure_file(dev/claim/native.json "${CMAKE_BINARY_DIR}/mod/greeneye-adapter-claim/native.json" COPYONLY)
+
+# What the mods do: their imports and code changes (src/imports/), and the report (src/report/).
+target_sources(greeneye-adapter PRIVATE
+    src/imports/bind.cpp
+    src/imports/patches.cpp
+    src/imports/pe_imports.cpp
+    src/report/live.cpp
+    src/report/report.cpp)
+# What is known about each mod (knowledge/, made by tools/knowledge.py) inside the DLL, as one JSON array.
+file(GLOB _knowledge CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/knowledge/*.json")
+list(SORT _knowledge)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_knowledge})
+set(_bytes "0x5b,")
+set(_between "")
+foreach(_file IN LISTS _knowledge)
+    file(READ "${_file}" _hex HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _hex "${_hex}")
+    string(APPEND _bytes "${_between}${_hex}")
+    set(_between "0x2c,")
+endforeach()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/gen/knowledge_data.h.new"
+    "// Made by CMake from knowledge/*.json.\ninline constexpr unsigned char kKnowledge[] = {${_bytes}0x5d};\n")
+configure_file("${CMAKE_CURRENT_BINARY_DIR}/gen/knowledge_data.h.new" "${CMAKE_CURRENT_BINARY_DIR}/gen/knowledge_data.h" COPYONLY)
+target_include_directories(greeneye-adapter PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen")

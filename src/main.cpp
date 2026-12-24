@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <set>
@@ -24,9 +25,12 @@
 #include "host/crash_guard.h"
 #include "host/greeneye_internal.h"
 #include "host/greeneye_json.h"
+#include "imports/bind.h"
 #include "kiln/names.h"
 #include "kiln_greeneye.h"
 #include "kiln_native.h"
+#include "record.h"
+#include "report/live.h"
 
 namespace kgreeneye {
 namespace {
@@ -185,6 +189,85 @@ void write_status() {
     if (!kcompat::write_file_atomic(file, doc.dump(2) + "\n")) Log("cannot write %s", path_utf8(file).c_str());
 }
 
+// ---- what each mod does (imports/, report/) ----
+// A mod's hook as the adapter wrote it: not a change of the mod's own, and the report keeps what was there before.
+void hook_written(const std::string& id, uintptr_t at, const uint8_t* before, const uint8_t* after, size_t n) {
+    patches::ours(at, n);
+    report::wrote(at, before, n);
+    note_jump(id, at, before, after, n);
+}
+
+// A change a mod made to the game's code by itself: into Kiln's Gate as the mod's, and into the record.
+void code_changed(const std::string& id, unsigned generation, const patches::Change& c) {
+    static const KilnHooksApi* const hooks = kcompat::gate::hooks_with_note(H.api);
+    if (const KilnOwner o = hooks ? gate_owner_of(id) : 0)
+        kcompat::gate::note_write(hooks, o, c.at, c.before.data(), c.after.data(), c.before.size(), KILN_GATE_REMOVAL_KEEP,
+                                  "greeneye: code change");
+    report::wrote(c.at, c.before.data(), c.before.size());
+    record::Place p;
+    p.mod = id;
+    p.generation = generation;
+    p.route = record::Route::Patch;
+    p.at = c.at;
+    p.bytes = c.before.size();
+    p.restored = c.restored;
+    record::placed(p);
+}
+
+bool kiln_bytes(uintptr_t at, size_t n) {
+    uint32_t state = 0;
+    uint64_t generation = 0;
+    return g_hooks && g_hooks->header.size >= offsetof(KilnHooksApi, code_state) + sizeof(void*) && g_hooks->code_state &&
+           g_hooks->code_state(at, n, &state, &generation) == KILN_OK && state == KILN_CODE_MANAGED;
+}
+
+// From here on every mod's DLL is watched (imports/bind.h).
+void watch_mods() {
+    const auto* base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
+    imports::Watch watch;
+    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
+        if (std::memcmp(section->Name, ".text", 6) != 0) continue;
+        watch.text = reinterpret_cast<uintptr_t>(base) + section->VirtualAddress;
+        watch.text_size = section->Misc.VirtualSize;
+        break;
+    }
+    watch.original = kiln_code_reader();
+    watch.kilns = &kiln_bytes;
+    watch.changed = &code_changed;
+    watch.log = [](const std::string& line) { Log("%s", line.c_str()); };
+    imports::install(watch);
+    hot::SetNote(&hook_written);
+}
+
+std::vector<report::Mod> report_mods() {
+    std::map<std::string, unsigned> generations;
+    for (const auto& st : hot::Describe()) generations[st.id] = st.generation;
+    std::lock_guard lock(g_mod_ids_mu);
+    std::vector<report::Mod> out;
+    for (const Entry& e : g_entries) {
+        report::Mod m{e.id, e.name, e.version, e.status, e.reason};
+        if (auto it = generations.find(e.id); it != generations.end()) m.generation = it->second;
+        if (auto it = std::find(g_mod_ids.begin(), g_mod_ids.end(), e.id); it != g_mod_ids.end())
+            m.index = static_cast<int>(it - g_mod_ids.begin());
+        out.push_back(std::move(m));
+    }
+    return out;
+}
+
+void start_report() {
+    report::Source source;
+    source.api = H.api;
+    source.hooks = g_hooks;
+    source.file = g_state / L"greeneye-adapter.json";
+    source.server = g_side == KILN_SIDE_SERVER;
+    source.adapter = kPluginVersion;
+    source.mods = &report_mods;
+    source.log = [](const std::string& line) { Log("%s", line.c_str()); };
+    report::start(source);
+}
+
 // ---- finding the mods ----
 // One mod folder: status "candidate", or "disabled"/"skipped"/"rejected" with a reason.
 Entry read_mod(const fs::path& dir, const std::string& profile_id, bool profile_enabled, const std::string& origin) {
@@ -313,6 +396,7 @@ void start() {
     hot::SetRevoke(&revoke_generation);
     hot::SetRetry(&retry_idle);
 
+    watch_mods();
     if (const std::string id = g_guard.init(g_state); !id.empty())
         Log("%s was starting when the game last closed without warning; it is left out until its DLL changes", id.c_str());
     size_t started = 0;
@@ -344,6 +428,7 @@ void start() {
         g_guard.begin(e.id, e.dll);
         const std::string line = hot::StartMod(m, &ok);
         g_guard.end();
+        imports::settle(m.index);  // code it opened while starting and left open
         e.status = ok ? "started" : "failed";
         if (!ok) e.reason = line;
         started += ok;
@@ -357,6 +442,7 @@ void start() {
     }
     Log("Greeneye Adapter: %zu of %zu Greeneye mod(s) started", started, g_entries.size());
     write_status();
+    start_report();
 }
 
 }  // namespace

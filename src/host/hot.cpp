@@ -81,6 +81,7 @@
 
 #include "bridge.h"
 #include "greeneye_internal.h"
+#include "../imports/hook.h"
 #include "original_code.h"
 #include "rare_byte.h"
 #include "start_notes.h"
@@ -744,6 +745,8 @@ Generation* Load(Mod& mod, std::string& why)
     mod.generations.push_back(std::move(g)); // retained even if it never starts
     LeaveCriticalSection(&g_pendingLock);
     g_tokens.add(raw, mod.info.id); // kiln_greeneye_bridge knows the token from now on (its own lock, taken alone)
+    if (kgreeneye::imports::on_loaded) // what the adapter watches of this DLL (src/imports/), before it starts
+        kgreeneye::imports::on_loaded({module, mod.info.id, mod.info.index, number, &raw->host.find, &raw->host.read});
     return raw;
 }
 
