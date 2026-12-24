@@ -3,8 +3,15 @@
 // what Windows does, and what the adapter notes of it.
 #include <windows.h>
 
+#include <unistd.h>
+
+#include <atomic>
 #include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <new>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../src/imports/bind.h"
@@ -23,11 +30,21 @@ static void check(bool ok, const char* what) {
 
 static uint8_t g_text[0x1000], g_exe[0x1000];  // the game's code, live and in the exe file
 
+static thread_local size_t t_news = 0;  // how often this thread asked for memory
+void* operator new(size_t n) {
+    ++t_news;
+    if (void* p = std::malloc(n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, size_t) noexcept { std::free(p); }
+
 struct Told {
     std::string id;
     unsigned generation;
     patches::Change change;
 };
+static std::mutex g_told_mu;
 static std::vector<Told> g_told;
 static std::vector<std::string> g_log;
 
@@ -38,6 +55,7 @@ using Protect = BOOL (*)(LPVOID, SIZE_T, DWORD, PDWORD);
 using ProtectEx = BOOL (*)(HANDLE, LPVOID, SIZE_T, DWORD, PDWORD);
 using Write = BOOL (*)(HANDLE, LPVOID, LPCVOID, SIZE_T, SIZE_T*);
 using Flush = BOOL (*)(HANDLE, LPCVOID, SIZE_T);
+using Thread = DWORD (*)(HANDLE);
 using HandleA = HMODULE (*)(LPCSTR);
 using HandleW = HMODULE (*)(LPCWSTR);
 using HandleExA = BOOL (*)(DWORD, LPCSTR, HMODULE*);
@@ -55,7 +73,7 @@ struct Mod {
         {"KERNEL32.dll",
          {"GetModuleHandleA", "GetModuleHandleW", "GetModuleHandleExA", "GetModuleHandleExW", "GetProcAddress", "VirtualProtect",
           "VirtualProtectEx", "WriteProcessMemory", "#5"}},
-        {"api-ms-win-core-processthreads-l1-1-0.dll", {"FlushInstructionCache"}},
+        {"api-ms-win-core-processthreads-l1-1-0.dll", {"FlushInstructionCache", "SuspendThread", "ResumeThread"}},
         {"USER32.dll", {"SetWindowsHookExA", "SetWindowsHookExW", "SetWindowLongPtrA", "SetWindowLongPtrW"}, true},
         {"ntdll.dll", {"VirtualProtect"}},  // not a DLL whose functions are bound
     });
@@ -88,13 +106,26 @@ static size_t notes_of(const std::string& id, const std::string& text) {
 
 static uintptr_t addr(const void* p) { return reinterpret_cast<uintptr_t>(p); }
 
+// Another thread that holds the adapter's lock: it stays in here until it is let go.
+static std::atomic<bool> g_in_lock{false}, g_let_go{false};
+static thread_local bool t_stays = false;
+static bool original(uintptr_t at, void* out, size_t n) {
+    if (t_stays) {
+        g_in_lock = true;
+        while (!g_let_go) std::this_thread::yield();
+    }
+    return std::memcpy(out, g_exe + (at - addr(g_text)), n), true;
+}
+
 int main() {
+    alarm(60);  // a lock taken where none may be: the test would wait for good
     for (size_t i = 0; i < sizeof g_text; ++i) g_text[i] = g_exe[i] = static_cast<uint8_t>(i * 3);
     imports::Watch watch;
     watch.text = addr(g_text);
     watch.text_size = sizeof g_text;
-    watch.original = [](uintptr_t at, void* out, size_t n) { return std::memcpy(out, g_exe + (at - addr(g_text)), n), true; };
+    watch.original = &original;
     watch.changed = [](const std::string& id, unsigned generation, const patches::Change& c) {
+        std::lock_guard lock(g_told_mu);
         g_told.push_back({id, generation, c});
     };
     watch.log = [](const std::string& line) { g_log.push_back(line); };
@@ -205,6 +236,55 @@ int main() {
               late.fn<HandleW>(K32 "GetModuleHandleW")(L"kiln-greeneye") == kAdapterModule &&
               notes_of("mod-late", "not watched") == 1,
           "a mod past the limit still finds the bridge");
+
+    // --- written while every other thread is stopped --------------------------------------------
+    // One of them holds the adapter's lock, as it may when a mod stops it (The Worst Map Mod's switch).
+    g_told.clear();
+    const auto suspend = a.fn<Thread>(API "SuspendThread"), resume = a.fn<Thread>(API "ResumeThread");
+    check(a.changed(API "SuspendThread") && a.changed(API "ResumeThread") && suspend(nullptr) == static_cast<DWORD>(-1),
+          "stopping threads goes through the adapter");
+    std::thread other([&] {
+        t_stays = true;
+        b.fn<Write>(K32 "WriteProcessMemory")(GetCurrentProcess(), g_text + 0xA00, jump, sizeof jump, nullptr);
+    });
+    while (!g_in_lock) std::this_thread::yield();
+    const auto flush = a.fn<Flush>(API "FlushInstructionCache");  // before the count: the test's own lookups ask for memory
+    const auto write = a.fn<Write>(K32 "WriteProcessMemory");
+    int thread_a = 0, thread_b = 0;
+    const size_t told = g_told.size(), news = t_news;
+    suspend(&thread_a);
+    suspend(&thread_b);
+    protect(g_text + 0xB00, 8, PAGE_EXECUTE_READWRITE, &old);
+    g_text[0xB01] = 0x90;
+    flush(GetCurrentProcess(), g_text + 0xB00, 8);
+    protect(g_text + 0xB00, 8, PAGE_EXECUTE_READ, &old);
+    write(GetCurrentProcess(), g_text + 0xC00, jump, sizeof jump, nullptr);
+    window(nullptr, GWLP_WNDPROC, 0);
+    a.find("48 8B 05", nullptr);
+    const bool quiet = t_news == news && g_told.size() == told;
+    resume(&thread_a);
+    check(quiet && g_told.size() == told, "nothing is asked for or told while threads are stopped");
+    g_let_go = true;
+    resume(&thread_b);
+    other.join();
+    size_t byte = 0, whole = 0;
+    for (const Told& t : g_told) {
+        byte += t.id == "mod-a" && t.change.at == addr(g_text + 0xB01) && t.change.before[0] == g_exe[0xB01] && t.change.after[0] == 0x90;
+        whole += t.id == "mod-a" && t.change.at == addr(g_text + 0xC00) && t.change.after.size() == 5;
+    }
+    check(byte == 1 && whole == 1 && g_told.size() == 3, "both changes are told, once, when the last one runs again");
+
+    protect(g_text + 0xB00, 8, PAGE_EXECUTE_READWRITE, &old);
+    suspend(&thread_a);
+    g_text[0xB01] = g_exe[0xB01];
+    protect(g_text + 0xB00, 8, PAGE_EXECUTE_READ, &old);
+    resume(&thread_a);
+    check(g_told.size() == 4 && g_told[3].change.restored, "a range opened before and closed meanwhile");
+    suspend(&thread_a);
+    for (int i = 0; i < 300; ++i) protect(g_text + 0xD00, 8, PAGE_EXECUTE_READ, &old);
+    check(notes_of("mod-a", "not every change") == 0, "too much at once waits too");
+    resume(&thread_a);
+    check(notes_of("mod-a", "not every change") == 1 && fake.stopped == 0, "and is then said");
 
     // --- a table that cannot be read -----------------------------------------------------------
     check(g_log.empty(), "nothing to complain of so far");

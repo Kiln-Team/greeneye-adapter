@@ -46,7 +46,11 @@ static std::atomic<int> g_reloaded{0};
 
 static uintptr_t addr(const void* p) { return reinterpret_cast<uintptr_t>(p); }
 
+// The adapter's lock is held while it asks for the exe's bytes; `t_slow` holds it for a moment.
+static thread_local bool t_slow = false;
+static std::atomic<bool> g_in_lock{false};
 static bool original(uintptr_t at, void* out, size_t n) {
+    if (t_slow && !g_in_lock.exchange(true)) Sleep(500);
     if (at < g_text || at - g_text + n > g_file.size()) return false;
     std::memcpy(out, g_file.data() + (at - g_text), n);
     return true;
@@ -210,6 +214,33 @@ int main() {
     check(g_reloaded == 1, "the reload is told, once");
     check(doc["mods"][0]["generation"] == 2 && doc["mods"][0]["places"].empty() && doc["mods"][0]["codeChanges"].size() == 2,
           "written again after a reload, by the adapter's own thread");
+
+    // A mod stops a thread while it writes, and that thread holds the adapter's lock just then: nobody waits for it.
+    using Stopped = bool (*)(HANDLE, uint8_t*);
+    const auto mod_stopped = reinterpret_cast<Stopped>(reinterpret_cast<void*>(GetProcAddress(dll, "mod_stopped")));
+    HANDLE busy = CreateThread(nullptr, 0, [](void* at) -> DWORD {
+        t_slow = true;
+        auto* code = static_cast<uint8_t*>(at);
+        DWORD old = 0;
+        patches::opening(1, addr(code), 1);
+        VirtualProtect(code, 1, PAGE_EXECUTE_READWRITE, &old);
+        *code = static_cast<uint8_t>(~*code);
+        VirtualProtect(code, 1, old, &old);
+        patches::touched(1, addr(code), 1, false);
+        return 0;
+    }, other + 8, 0, nullptr);
+    CreateThread(nullptr, 0, [](void*) -> DWORD {
+        Sleep(20000);
+        std::printf("FAIL the mod waits for good for the thread it has stopped\n");
+        std::fflush(stdout);
+        return TerminateProcess(GetCurrentProcess(), 3), 0;
+    }, nullptr, 0, nullptr);
+    while (!g_in_lock) Sleep(1);
+    const bool wrote = mod_stopped(busy, other + 16);
+    WaitForSingleObject(busy, INFINITE);
+    size_t seen = 0;
+    for (const record::Place& place : record::snapshot().places) seen += place.mod == "test-mod" && place.at == addr(other + 16);
+    check(wrote && seen == 1, "a change made while a thread with the adapter's lock is stopped");
 
     std::printf("record_win_test: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

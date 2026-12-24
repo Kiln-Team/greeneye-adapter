@@ -28,16 +28,25 @@ struct Env {
 };
 
 constexpr size_t kMaxRange = 1u << 20, kMaxOpen = 8u << 20, kMaxRuns = 256, kMaxRun = 4096, kMergeGap = 8;
+constexpr size_t kHeldSteps = 256, kHeldBytes = 16u << 10;  // what hold() has room for
 
 void setup(const Env& env);
 bool writable(uint32_t protect);  // a PAGE_* value that lets the owner write
 
 // Mod `mod` is about to make [at, at+n) writable, or to write it: the bytes as they are now are kept. True: some of it was
-// open already (a write through WriteProcessMemory leaves it so).
-bool opening(int mod, uintptr_t at, size_t n);
+// open already (a write through WriteProcessMemory leaves it so). `was`: the n bytes from before, when they were kept earlier.
+bool opening(int mod, uintptr_t at, size_t n, const uint8_t* was = nullptr);
 // It has changed the protection of, flushed or written [at, at+n); n = 0: any of its ranges. What differs is told on.
 // `keep`: it can still write there. Without it only [at, at+n) is closed: the rest of a range stays watched.
 void touched(int mod, uintptr_t at, size_t n, bool keep);
+
+// The same while the calling thread holds others suspended (The Worst Map Mod writes its patches like that). Any of those
+// may hold a lock of the heap's, the adapter's or Kiln's, so waiting for one would stop the game for good: hold() only copies
+// into memory that is there already, and release(), once the last of them runs again, does what was put off.
+enum class Step { Opening, Writing, Touched, Closed };  // Writing: through WriteProcessMemory; Touched: flushed, or left open
+void hold(int mod, uintptr_t at, size_t n, Step what);
+void release();
+
 void settle(int mod);                  // after GreeneyeModStart: tell what the still open ranges hold now
 void ours(uintptr_t at, size_t n);     // the adapter has just written these bytes (a mod's hook)
 void reset();                          // host tests

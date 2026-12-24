@@ -2,6 +2,7 @@
 #include "patches.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <mutex>
 
@@ -19,6 +20,20 @@ struct Open {
 std::mutex g_mu;
 Env g_env;
 std::vector<Open> g_open;
+
+// hold()'s steps, of one thread at a time: two that stop the others would stop each other.
+struct Held {
+    Step what;
+    int mod;
+    uintptr_t at;
+    size_t n, bytes;  // `bytes`: where its bytes start in g_held_bytes
+};
+thread_local char t_me;                       // its address tells the threads apart
+std::atomic<const void*> g_holder{nullptr};   // whose steps these are
+Held g_held[kHeldSteps];
+uint8_t g_held_bytes[kHeldBytes];
+size_t g_steps = 0, g_used = 0;
+int g_no_room = -1;                           // a mod with a step that did not fit
 
 // [at, at+n) cut down to the exe's code. False: none of it is code. Needs no lock (setup() ran before any mod), so a mod
 // that changes the protection of its own data every frame takes none.
@@ -94,7 +109,7 @@ bool writable(uint32_t protect) {
     return p == 0x04 || p == 0x08 || p == 0x40 || p == 0x80;  // READWRITE, WRITECOPY and the two EXECUTE_ ones
 }
 
-bool opening(int mod, uintptr_t at, size_t n) {
+bool opening(int mod, uintptr_t at, size_t n, const uint8_t* was) {
     bool open_before = false, too_large = false;
     uintptr_t lo = 0, hi = 0;
     if (!g_env.read || !clip(at, n, lo, hi)) return false;
@@ -114,6 +129,7 @@ bool opening(int mod, uintptr_t at, size_t n) {
         } else {
             Open all{mod, first, std::vector<uint8_t>(last - first)};
             if (g_env.read(first, all.was.data(), all.was.size())) {
+                if (was) std::memcpy(all.was.data() + (lo - first), was + (lo - at), hi - lo);
                 for (const Open& o : g_open)
                     if (o.mod == mod && o.at <= hi && lo <= o.end())
                         std::memcpy(all.was.data() + (o.at - first), o.was.data(), o.was.size());
@@ -149,6 +165,34 @@ void touched(int mod, uintptr_t at, size_t n, bool keep) {
     }
     tell(changes);
     if (!all && g_env.unwatched) g_env.unwatched(mod);
+}
+
+void hold(int mod, uintptr_t at, size_t n, Step what) {
+    uintptr_t lo = 0, hi = 0;
+    if (!g_env.read || (n && !clip(at, n, lo, hi)) || (!n && what != Step::Touched)) return;
+    const void* holder = nullptr;
+    if (!g_holder.compare_exchange_strong(holder, &t_me) && holder != &t_me) return;
+    const size_t bytes = what == Step::Opening || what == Step::Writing ? hi - lo : 0;
+    if (g_steps == kHeldSteps || bytes > kHeldBytes - g_used) {
+        g_no_room = mod;
+        return;
+    }
+    if (bytes && !g_env.read(lo, g_held_bytes + g_used, bytes)) return;
+    g_held[g_steps++] = {what, mod, lo, hi - lo, g_used};
+    g_used += bytes;
+}
+
+void release() {
+    if (g_holder.load() != &t_me) return;
+    for (size_t i = 0; i < g_steps; ++i) {
+        const Held& h = g_held[i];
+        const bool open = (h.what == Step::Opening || h.what == Step::Writing) && opening(h.mod, h.at, h.n, g_held_bytes + h.bytes);
+        if (h.what != Step::Opening) touched(h.mod, h.at, h.n, h.what == Step::Touched || open);
+    }
+    if (g_no_room >= 0 && g_env.unwatched) g_env.unwatched(g_no_room);
+    g_steps = g_used = 0;
+    g_no_room = -1;
+    g_holder.store(nullptr);
 }
 
 void settle(int mod) { touched(mod, 0, 0, true); }
