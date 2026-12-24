@@ -20,11 +20,11 @@
 #include "compat/game_functions_compat.h"
 #include "compat/gate_owner.h"
 #include "host/bridge.h"
-#include "host/chain_place.h"
 #include "host/crash_guard.h"
 #include "host/greeneye_internal.h"
 #include "host/greeneye_json.h"
 #include "kiln/names.h"
+#include "kiln/place.h"
 #include "kiln_greeneye.h"
 #include "kiln_native.h"
 
@@ -69,20 +69,22 @@ KilnOwner gate_owner_of(const std::string& id) {
     return it->second;
 }
 
-void note_jump(const std::string& id, uintptr_t at, const uint8_t* before, const uint8_t* after, size_t n) {
+void note_jump(const std::string& id, uintptr_t at, const uint8_t* before, const uint8_t* after, size_t n, const char* source) {
     static const KilnHooksApi* const hooks = kcompat::gate::hooks_with_note(H.api);
     if (const KilnOwner o = hooks ? gate_owner_of(id) : 0) {
-        kcompat::gate::note_write(hooks, o, at, before, after, n, KILN_GATE_REMOVAL_KEEP, "greeneye hook site");
+        kcompat::gate::note_write(hooks, o, at, before, after, n, KILN_GATE_REMOVAL_KEEP, source);
         kcompat::gf::log_overlap_if_registered(H.api, o, g_gf, "greeneye", at, id.c_str());
     }
 }
 
-KilnResult chain_place(const std::string& id, uintptr_t target, void* fn, void** original, KilnHandle* link, const char** why) {
+place::Placer g_placer;  // hooks and wraps, over kiln/place.h
+
+KilnResult chain_place(const std::string& id, const place::Spot& spot, void* fn, void** original, place::Chained* out) {
     const KilnOwner owner = id.empty() ? 0 : gate_owner_of(id);
-    return PlaceLink(g_hooks, owner ? owner : H.owner, id, target, fn, original, link, why, H.api, g_gf);
+    return g_placer.place(owner ? owner : H.owner, id, spot, fn, original, out);
 }
-void chain_revoke(KilnHandle link) { g_hooks->revoke(link); }
-const hot::ChainFns g_chain_fns{&chain_place, &chain_revoke};
+void chain_remove(const place::Chained& link) { g_placer.remove(link); }
+const hot::ChainFns g_chain_fns{&chain_place, &chain_remove};
 
 // One generation's own owner (bridge.h): the sub-owner's name, but its own lifetime.
 KilnOwner generation_owner(const std::string& id) { return kcompat::gate::plain_owner(H.api, "greeneye", id); }
@@ -306,6 +308,7 @@ void start() {
     g_gf = kcompat::gf::bind(H.api);
     names::table().read(g_gf);
     Log("Kiln lists %zu functions of this game by name", names::table().size());
+    g_placer.use({g_hooks, g_gf, wrap::find(g_gf), &names::table()});
     hot::Init(g_side == KILN_SIDE_SERVER ? kGreeneyeServer : kGreeneyeClient, with_slash(game), g_hot, kiln_code_reader(),
               KILN_HOOKS_CODE_RANGE_MAX);
     hot::SetNote(&note_jump);
