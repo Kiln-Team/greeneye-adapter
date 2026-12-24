@@ -3,6 +3,8 @@
 // kiln.gate.functions wrap: a native wrapper on a function Kiln lists, chained like a raw link and taken out with unsubscribe.
 // Kiln appends it to the end of its table. The SDK this is built with may not declare it yet: find() then gives null and every
 // hook takes a raw link. Nothing else changes when sdk/ has it.
+// Relied on, as with raw_detour and revoke: *original is written before the wrapper can be reached, and unsubscribe does not wait
+// for calls still inside it (a declined reload takes its hooks out while it holds the mod's gate, which such a call may wait for).
 #pragma once
 
 #include "kiln_api.h"

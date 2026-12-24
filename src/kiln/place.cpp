@@ -2,6 +2,7 @@
 #include "kiln/place.h"
 
 #include <cstddef>
+#include <cstring>
 
 #include "services/kiln_gate_functions.h"
 
@@ -44,6 +45,20 @@ bool chain_room(const KilnHooksApi* h, uintptr_t target, const char** why) {
     return false;
 }
 
+// Opens the DLL of `spot` for hooks, by its path: another DLL of the same name may be loaded (a proxy in the game's folder and
+// the system's own). By its name only when Kiln does not find the path. Null: open; else why not.
+const char* open_module(const KilnHooksApi* h, KilnOwner owner, const Spot& spot) {
+    if (h->header.size < offsetof(KilnHooksApi, open_module) + sizeof(h->open_module) || !h->open_module)
+        return "this Kiln does not hook other DLLs";
+    KilnHooksModule m{};
+    m.size = sizeof m;
+    KilnResult rc = KILN_ERR_NOT_FOUND;
+    if (spot.module_path) rc = h->open_module(owner, KilnStr{spot.module_path, std::strlen(spot.module_path)}, &m);
+    if (rc == KILN_ERR_NOT_FOUND) rc = h->open_module(owner, KilnStr{spot.module, std::strlen(spot.module)}, &m);
+    if (rc != KILN_OK) return "Kiln does not open that DLL for hooks";
+    return m.base == spot.module_base ? nullptr : "Kiln opened another DLL of that name";
+}
+
 constexpr const char* kRevoked = "the mod's owner was revoked";
 }  // namespace
 
@@ -60,31 +75,17 @@ KilnResult Placer::place(KilnOwner owner, const std::string& mod_id, const Spot&
     out->why = "kiln.hooks v2 is not available";
     if (!h || !h->raw_detour) return KILN_ERR_UNAVAILABLE;
 
-    if (spot.module) {  // another DLL: opened once, then a link like any other
-        std::lock_guard lock(mu_);
-        auto it = modules_.find(spot.module);
-        if (it == modules_.end()) {
-            std::pair<const char*, uintptr_t> answer{"this Kiln does not hook other DLLs", 0};
-            if (h->header.size >= offsetof(KilnHooksApi, open_module) + sizeof(h->open_module) && h->open_module) {
-                KilnHooksModule m{};
-                m.size = sizeof m;
-                const std::string name = spot.module;
-                if (h->open_module(owner, KilnStr{name.data(), name.size()}, &m) == KILN_OK) answer = {nullptr, m.base};
-                else answer.first = "Kiln does not open that DLL for hooks";
-            }
-            it = modules_.emplace(spot.module, answer).first;
-        }
-        if (it->second.first) return out->why = it->second.first, KILN_ERR_UNAVAILABLE;
-        if (it->second.second != spot.module_base)
-            return out->why = "Kiln opened another DLL of that name", KILN_ERR_UNAVAILABLE;
-    }
+    if (spot.module)  // another DLL: opened (Kiln keeps the list), then a link like any other
+        if (const char* why = open_module(h, owner, spot)) return out->why = why, KILN_ERR_UNAVAILABLE;
 
     const names::Function* f = !spot.module && kiln_.names ? kiln_.names->own(spot.target) : nullptr;
     std::string label = "greeneye:" + (mod_id.empty() ? std::string("loader") : mod_id);
     if (f) label += " " + f->id;
     KilnHookOrder order{};
     order.size = sizeof order;
-    order.priority = 1;  // as every hosted engine's mod links: before Kiln's own (0), and the newest first
+    // 1 as every hosted engine's mod links: before Kiln's own (0), and the newest first. A redirected call's detour ran at the
+    // call, before anything at the function's start, whichever mod came first: it stays in front of those.
+    order.priority = spot.call ? 2 : 1;
     order.label = KilnStr{label.data(), label.size()};
     order.flags = KILN_HOOK_NEWEST_FIRST;
 

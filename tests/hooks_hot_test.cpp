@@ -18,7 +18,7 @@ namespace record = kgreeneye::record;
 // The game: functions with unwind data, a call site for each, and a stub that only jumps on. game K gives
 // ((7a + b + K) ^ 0x5A5A) + K; their first 16 bytes move without fixing up.
 namespace {
-std::atomic<int> g_real[32];
+std::atomic<int> g_real[40];
 }
 extern "C" uint64_t game_body(uint64_t a, uint64_t b, uint64_t k) {
     ++g_real[k];
@@ -85,6 +85,20 @@ game\k:
     GAME 27
     GAME 28
     GAME 29
+    GAME 31
+    .p2align 4
+    .globl game_leaf
+    .def game_leaf
+    .scl 2
+    .type 32
+    .endef
+game_leaf:
+    mov rax, rcx
+    add rax, rcx
+    add rax, rcx
+    add rax, rdx
+    add rax, 2
+    ret
     .p2align 4
     .globl game_stub
     .def game_stub
@@ -140,7 +154,8 @@ game_ui_loop:
 #define DECL(K) extern "C" uint64_t game##K(uint64_t, uint64_t);
 DECL(1) DECL(2) DECL(3) DECL(4) DECL(5) DECL(6) DECL(7) DECL(8) DECL(9) DECL(10) DECL(11) DECL(12) DECL(13) DECL(14)
 DECL(15) DECL(16) DECL(17) DECL(18) DECL(19) DECL(20) DECL(21) DECL(22) DECL(23) DECL(24) DECL(25) DECL(26)
-DECL(27) DECL(28) DECL(29)
+DECL(27) DECL(28) DECL(29) DECL(31)
+extern "C" uint64_t game_leaf(uint64_t, uint64_t);  // no unwind data
 extern "C" void game_stub();
 extern "C" void game_ui_loop(void*);
 // Call sites. Nothing else may name a game function by address: the tests take each one from its call (callee()).
@@ -150,6 +165,7 @@ SITE(1, 1) SITE(2, 2) SITE(3, 3) SITE(4, 4) SITE(5, 5) SITE(6, 6) SITE(7, 7) SIT
 SITE(11, 11) SITE(12, 12) SITE(13, 13) SITE(14, 14) SITE(15, 15) SITE(16, 16) SITE(17, 17) SITE(18, 18) SITE(19, 19)
 SITE(20, 20) SITE(21, 21) SITE(22, 22) SITE(23, 23) SITE(24, 24) SITE(25, 25) SITE(26, 26) SITE(27, 27) SITE(28, 28) SITE(29, 29)
 SITE(30, 10)  // a second caller of game10
+SITE(31, 31)
 __declspec(noinline) uint64_t site_stub(uint64_t a, uint64_t b) {
     return reinterpret_cast<uint64_t (*)(uint64_t, uint64_t)>(&game_stub)(a, b) + 1;
 }
@@ -159,7 +175,7 @@ uint64_t (*volatile g_pointer)(uint64_t, uint64_t) = &game11;  // game11's addre
 using Fn = uint64_t (*)(uint64_t, uint64_t);
 const Fn g_sites[] = {nullptr, &site1, &site2, &site3, &site4, &site5, &site6, &site7, &site8, &site9, &site10, &site11,
                       &site12, &site13, &site14, &site15, &site16, &site17, &site18, &site19, &site20, &site21, &site22,
-                      &site23, &site24, &site25, &site26, &site27, &site28, &site29};
+                      &site23, &site24, &site25, &site26, &site27, &site28, &site29, &site30, &site31};
 uint64_t want(int k, uint64_t a = 2, uint64_t b = 3) { return ((a * 7 + b + k) ^ 0x5A5Aull) + k; }
 
 // The call in site function `site` and where it goes, read from the code at run time.
@@ -169,7 +185,7 @@ uint8_t* call_in(Fn site) {
         if (p[i] == 0xE8) return p + i;
     return nullptr;
 }
-uint8_t* site_call(int n) { return call_in(n == 30 ? &site30 : g_sites[n]); }
+uint8_t* site_call(int n) { return call_in(g_sites[n]); }
 uint8_t* callee(int n) {
     uint8_t* at = site_call(n);
     int32_t d;
@@ -206,6 +222,7 @@ std::map<uintptr_t, Chain>& chains() {
 KilnHandle g_next = 1;
 uint32_t g_pad_targets = 0;
 constexpr KilnOwner kDeadOwner = 77, kNoWrapOwner = 99;
+void* g_refused_entry = nullptr;  // the entry of the last hook refused for a revoked owner
 
 uint8_t* jump_cell(void* to) {
     auto* t = static_cast<uint8_t*>(VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
@@ -288,7 +305,7 @@ bool hookable_address(uintptr_t target) {
 }
 KilnResult KILN_CALL t_raw_detour(KilnOwner owner, uintptr_t target, const KilnHookOrder* order, void* fn, void** original,
                                   KilnHandle* out) {
-    if (owner == kDeadOwner) return KILN_ERR_REVOKED;
+    if (owner == kDeadOwner) return g_refused_entry = fn, KILN_ERR_REVOKED;
     if (!fn || !hookable_address(target)) return KILN_ERR_INVALID_ARGUMENT;
     return install(target, order->priority, std::string(order->label.ptr, order->label.len), fn, original, out);
 }
@@ -307,7 +324,7 @@ KilnResult KILN_CALL t_open_module(KilnOwner, KilnStr name, KilnHooksModule* out
     const std::string n(name.ptr, name.len);
     HMODULE h = GetModuleHandleA(n.c_str());
     if (!h) return KILN_ERR_NOT_FOUND;
-    if (n == "hooks_test_dll2.dll") return KILN_ERR_UNAVAILABLE;  // one Kiln keeps closed
+    if (n.ends_with("hooks_test_dll2.dll")) return KILN_ERR_UNAVAILABLE;  // one Kiln keeps closed
     opened().push_back(reinterpret_cast<uintptr_t>(h));
     out->base = reinterpret_cast<uintptr_t>(h);
     return KILN_OK;
@@ -518,6 +535,64 @@ void other_modules() {
     check(row("own", Route::OwnJump, two, two, "brings its own first instructions") && row("after", Route::Foreign, two, two),
           "one own jump, one link over it", rows("own") + rows("after"));
     check(run(f(two), 3 * 2 + 3 + 4 + 2000) == "kj", "both run, the newer first", g_trace);
+
+    // a second DLL of the same name, from another folder
+    wchar_t here[MAX_PATH];
+    GetModuleFileNameW(dll, here, MAX_PATH);
+    const std::wstring from = here, folder = from.substr(0, from.rfind(L'\\')) + L"\\twin";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    CopyFileW(from.c_str(), (folder + L"\\hooks_test_dll.dll").c_str(), FALSE);
+    HMODULE twin = LoadLibraryW((folder + L"\\hooks_test_dll.dll").c_str());
+    static uint8_t* same_name;
+    same_name = twin && twin != dll ? reinterpret_cast<uint8_t*>(GetProcAddress(twin, "dll_plain")) : nullptr;
+    check(same_name != nullptr, "a second DLL of the same name is loaded");
+    if (!same_name) return;
+    gh::Mod t("twin");
+    check(t.start([](const GreeneyeHost* h) { return D<11>::hook(h, same_name); }), "a mod hooks the second one");
+    check(row("twin", Route::Foreign, same_name, same_name) && labels(same_name) == "greeneye:twin" &&
+              run(f(same_name), 3 * 2 + 3 + 1 + 1000) == "l",
+          "a link in that one", rows("twin"));
+}
+
+// An own jump over a function Kiln already hooks runs before Kiln's whole chain. What comes later goes before it, not behind.
+void own_jump_in_front() {
+    std::puts("== an own jump in front of Kiln's chain");
+    static uint8_t* t;
+    t = callee(31);
+    auto other_way = [](uint8_t* at) {  // the function's prologue, not provably the same: mov rbx, rcx encoded the other way round
+        hot::OriginalCode(reinterpret_cast<uintptr_t>(at), g_code, 16);
+        g_code[11] = 0x8B, g_code[12] = 0xD9;
+    };
+    other_way(t);
+    gh::Mod one("front1"), two("front2"), three("front3");
+    check(one.start([](const GreeneyeHost* h) { return D<1>::hook(h, t); }) &&
+              two.start([](const GreeneyeHost* h) { return D<2>::hook(h, t, g_code, 16); }) &&
+              three.start([](const GreeneyeHost* h) { return D<3>::hook(h, t); }),
+          "a link, an own jump over it, and one more hook");
+    check(run(g_sites[31], want(31) + 3001) == "dcb", "newest first", g_trace);
+    check(row("front3", Route::OwnJump, t, t, "in front of Kiln's"), "the last one is an own jump too, with the reason", rows("front3"));
+
+    static uint8_t* call;
+    static uint8_t* whole;
+    call = site_call(24), whole = callee(24);  // Kiln hooks it since the declined start
+    other_way(whole);
+    gh::Mod start("start"), redirect("redirect");
+    check(start.start([](const GreeneyeHost* h) { return D<4>::hook(h, whole, g_code, 16); }) &&
+              redirect.start([](const GreeneyeHost* h) { return D<5>::redirect(h, call); }),
+          "an own jump at a function's start, then a redirect of its only call");
+    check(run(g_sites[24], want(24) + 2001) == "fe", "the redirect runs first, as the call does", g_trace);
+    check(row("redirect", Route::CallSite, call, whole, "in front of Kiln's", true), "it stays a call", rows("redirect"));
+}
+
+// A function without unwind data: nothing says that it starts there.
+void leaf() {
+    std::puts("== a leaf function Kiln does not list");
+    gh::Mod m("leaf");
+    check(m.start([](const GreeneyeHost* h) { return D<6>::hook(h, reinterpret_cast<void*>(&game_leaf), nullptr, 0, 12); }),
+          "a mod hooks it");
+    check(row("leaf", Route::OwnJump, reinterpret_cast<void*>(&game_leaf), nullptr, "without unwind data"),
+          "Greeneye's own jump, with the reason", rows("leaf"));
+    check(run(&game_leaf, 3 * 2 + 3 + 2 + 1000) == "g", "it runs", g_trace);
 }
 
 void three_on_one() {
@@ -585,17 +660,17 @@ void redirected() {
           "a mod redirects one call twice");
     check(run(g_sites[14], want(14) + 2001) == "on", "the second runs first", g_trace);
 
-    // a hook on the function and a redirect of its call, in both orders: the newer runs first
+    // a hook on the function and a redirect of its call, in both orders: the redirect runs first, as the call does
     gh::Mod hooked("hooked"), redirect_late("late");
     check(hooked.start([](const GreeneyeHost* h) { return D<15>::hook(h, callee(15)); }) &&
               redirect_late.start([](const GreeneyeHost* h) { return D<16>::redirect(h, call[15]); }),
           "a hook, then a redirect of the call");
-    check(run(g_sites[15], want(15) + 2001) == "qp", "the redirect, newer, runs first", g_trace);
+    check(run(g_sites[15], want(15) + 2001) == "qp", "the redirect runs first", g_trace);
     gh::Mod early("early"), hooked_late("hooked-late");
     check(early.start([](const GreeneyeHost* h) { return D<17>::redirect(h, call[16]); }) &&
               hooked_late.start([](const GreeneyeHost* h) { return D<18>::hook(h, callee(16)); }),
           "a redirect, then a hook");
-    check(run(g_sites[16], want(16) + 2001) == "sr", "the hook, newer, runs first", g_trace);
+    check(run(g_sites[16], want(16) + 2001) == "rs", "the redirect runs first here too", g_trace);
 
     // a call through a stub keeps being one call, and is named after where the stub goes
     static uint8_t* via;
@@ -665,6 +740,9 @@ void declined() {
     gh::Mod dead("dead");
     check(!dead.start([](const GreeneyeHost* h) { return D<4>::hook(h, g_target); }), "a mod whose owner is revoked");
     check(row("dead", Route::Refused, g_target, g_target, "revoked"), "recorded as refused", rows("dead"));
+    MEMORY_BASIC_INFORMATION entry{};
+    VirtualQuery(g_refused_entry, &entry, sizeof entry);
+    check(g_refused_entry && entry.State == MEM_COMMIT, "the entry Kiln was given stays: a thread may be in it");
 }
 
 void prologues() {
@@ -851,6 +929,8 @@ int main() {
     redirected();
     reload();
     declined();
+    own_jump_in_front();
+    leaf();
     prologues();
     ui_loop();
     while_starting();

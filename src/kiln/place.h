@@ -8,8 +8,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
-#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -34,19 +32,21 @@ inline constexpr std::string_view kWhole[] = {
     "creatureFlight.flyingStep",  // Air Time
     "rules.glideStep",          // Air Time
     "players.outsideZoneTick",  // Air Time
-    "players.equipmentVisibility",  // Air Time
-    "ui.mapMarkerMenu",         // Hollow Halls Progression; the map mod hooks it too and works in either order
+    "players.equipmentVisibility",  // Air Time and Town Portals: the original first, then both only add "hidden"
+    "ui.mapMarkerMenu",         // Hollow Halls Progression (the map mod hooks its start)
     "world.shroudClear",        // Deshrouded
 };
 
 // Why the function at `callee` is not one a redirected call may become a hook on; null: it is listed and on kWhole.
 const char* whole_reason(const names::Table& names, uintptr_t callee);
 
-// A hook's place: the function, and for another DLL its file name and load address.
+// A hook's place: the function, and for another DLL its file name, load address and full path (UTF-8).
 struct Spot {
     uintptr_t target = 0;
     const char* module = nullptr;  // null: the game
     uintptr_t module_base = 0;
+    const char* module_path = nullptr;
+    bool call = false;  // stands for the function's only call, which the mod asked for (kWhole): runs before the hooks at its start
 };
 
 // What Kiln took.
@@ -74,8 +74,6 @@ public:
 
 private:
     Kiln kiln_;
-    std::mutex mu_;
-    std::map<std::string, std::pair<const char*, uintptr_t>> modules_;  // opened once: why not, or where
 };
 
 }  // namespace kgreeneye::place
