@@ -37,12 +37,13 @@
 // Kiln's hooks (kiln/place.h): a hook at the start of a function does not write a jump of its own when Kiln takes it (SetChain,
 // ChainHook). On a function Kiln lists it is a wrapper (kiln.gate.functions wrap), else a raw link in kiln.hooks' chain, also
 // for a function of another DLL: the slot's thunk is the hook's entry (priority 1, newest first, as every hosted engine's mod
-// links; 2 for a redirected call, whose detour ran before anything at the function's start), and the thunk's destination is first the hook's own continuation, so it only passes through until Swap stores the
+// links), and the thunk's destination is first the hook's own continuation, so it only passes through until Swap stores the
 // detour. Kiln's links on the same function then see the game's caller(), not the mod's detour. A redirected call whose function
-// is on kWhole and has no other caller is such a hook on the function (WholeCall); any other redirected call stays a call patch.
-// A place inside a function, a mod's prologue that does more than move the game's instructions (kiln/same_code.h) and a
-// function Kiln takes no hook on keep Greeneye's own jump. Every place a generation got when it became active is recorded
-// (record.h) with its route and, when a better one was not taken, why.
+// is on kWhole and has no other caller is such a hook on the function (WholeCall), with priority 2: its detour ran at the call,
+// before anything at the function's start. Any other redirected call stays a call patch. A place inside a function, a mod's
+// prologue that does more than move the game's instructions (kiln/same_code.h), a function Kiln takes no hook on and one with an
+// own jump in front of Kiln's (OwnJumpInFront) keep Greeneye's own jump. Every place a generation got when it became active is
+// recorded (record.h) with its route and, when a better one was not taken, why.
 //
 // Reloads (only with greeneye\hotreload.enable): mods load from shadow copies in
 // greeneye\<id>\.hot\, so a build can replace greeneye\<id>\<dll> while the game runs. A watcher
