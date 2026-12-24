@@ -23,6 +23,7 @@
 #include "host/chain_place.h"
 #include "host/greeneye_internal.h"
 #include "host/greeneye_json.h"
+#include "kiln/names.h"
 #include "kiln_greeneye.h"
 #include "kiln_native.h"
 
@@ -285,6 +286,8 @@ void start() {
 
     g_hooks = kiln::hooks_v2(H.api);
     g_gf = kcompat::gf::bind(H.api);
+    names::table().read(g_gf);
+    Log("Kiln lists %zu functions of this game by name", names::table().size());
     hot::Init(g_side == KILN_SIDE_SERVER ? kGreeneyeServer : kGreeneyeClient, with_slash(game), g_hot, kiln_code_reader(),
               KILN_HOOKS_CODE_RANGE_MAX);
     hot::SetNote(&note_jump);

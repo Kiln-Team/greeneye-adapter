@@ -12,9 +12,12 @@ include("${KILN_SDK_DIR}/cmake/KilnPlugin.cmake")
 
 kiln_plugin(greeneye-adapter
     src/main.cpp
+    src/record.cpp
     src/host/hot.cpp
+    src/kiln/names.cpp
     NATIVE_JSON "${CMAKE_CURRENT_SOURCE_DIR}/native.json")
 target_include_directories(greeneye-adapter PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/host"      # <greeneye/greeneye.h>, <greeneye/jumppatch.h>
     "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")  # nlohmann/json.hpp
 
