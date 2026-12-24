@@ -53,6 +53,18 @@ void code_refs(const Bytes& b, const Targets& t, std::vector<Refs>& out) {
         }
     }
 }
+
+// Jumps with one byte of distance: only the code right around a target can hold one.
+void short_jumps(const Bytes& b, const Targets& t, std::vector<Refs>& out) {
+    for (size_t k = 0; k < t.at.size(); ++k) {
+        const uintptr_t to = t.at[k];
+        for (size_t i = to > b.at + 129 ? to - 129 - b.at : 0; i + 2 <= b.size && b.at + i <= to + 126; ++i) {
+            const uint8_t op = b.data[i];
+            if (op != 0xEB && (op & 0xF0) != 0x70 && (op & 0xFC) != 0xE0) continue;  // jmp, jcc, loop and jrcxz
+            if (b.at + i + 2 + static_cast<intptr_t>(static_cast<int8_t>(b.data[i + 1])) == to) ++out[k].jumps;
+        }
+    }
+}
 }  // namespace
 
 std::vector<Refs> references(std::span<const Bytes> code, std::span<const Bytes> data, std::span<const uintptr_t> targets) {
@@ -61,7 +73,7 @@ std::vector<Refs> references(std::span<const Bytes> code, std::span<const Bytes>
     Targets t{{targets.begin(), targets.end()}};
     t.low = *std::min_element(targets.begin(), targets.end());
     t.span = *std::max_element(targets.begin(), targets.end()) - t.low;
-    for (const Bytes& b : code) code_refs(b, t, out), pointers(b, t, out);
+    for (const Bytes& b : code) code_refs(b, t, out), short_jumps(b, t, out), pointers(b, t, out);
     for (const Bytes& b : data) pointers(b, t, out);
     return out;
 }

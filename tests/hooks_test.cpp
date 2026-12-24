@@ -250,6 +250,22 @@ static void callgraph_test() {
     CHECK(callgraph::only_call(run(pad, none), text) != nullptr);  // nothing calls it
     CHECK(run(call(text, other) + pad, none).calls == 0);          // the other target's call is not this one's
     CHECK(run(Code{0xE8, 0x00}, none).calls == 0);                 // cut off at the end
+
+    // short jumps, from before and from behind the function
+    auto near_target = [&](size_t at, uint8_t op, uint8_t distance) {
+        Code c(0x900, 0x90);
+        const Code first = call(text, target);
+        std::memcpy(c.data(), first.data(), first.size());
+        c[at] = op, c[at + 1] = distance;
+        return callgraph::only_call(run(c, none), text);
+    };
+    CHECK(near_target(0x7E0, 0xEB, 0x1E) != nullptr);
+    CHECK(near_target(0x7E0, 0xEB, 0x1D) == nullptr);  // one byte short of it
+    CHECK(near_target(0x810, 0x74, 0xEE) != nullptr);
+    CHECK(near_target(0x800 - 129, 0x7F, 0x7F) != nullptr);  // as far as they reach
+    CHECK(near_target(0x800 + 126, 0xEB, 0x80) != nullptr);
+    CHECK(near_target(0x810, 0x90, 0xEE) == nullptr);
+    CHECK(run(Code(0x800, 0x90) + Code{0xEB}, none).jumps == 0);  // cut off at the end
 }
 
 // ---- function starts of another DLL -------------------------------------------------------------

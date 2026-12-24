@@ -20,7 +20,7 @@ struct Bytes {
 struct Refs {
     uint32_t calls = 0;     // E8 rel32 that reach it
     uintptr_t call = 0;     // the last of them
-    uint32_t jumps = 0;     // E9 and conditional jumps (rel32), and lea
+    uint32_t jumps = 0;     // E9, conditional and short jumps, and lea
     uint32_t pointers = 0;  // its address as eight bytes, in code or data
 };
 
