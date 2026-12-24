@@ -203,8 +203,9 @@ json mod_row(const Header& header, const Mod& mod, const record::Snapshot& recor
     json places = json::array(), changes = json::array(), missing = json::array(), notes = json::array();
     for (const record::Place& p : record.places) {
         if (p.mod != mod.id) continue;
+        // What a generation before the running one hooked and it did not take again passes through since the reload.
         if (p.route == Route::Patch) changes.push_back(change_row(p, env));
-        else places.push_back(place_row(p, env));
+        else if (p.generation >= mod.generation) places.push_back(place_row(p, env));
     }
     size_t found = 0;
     for (const record::Lookup& l : record.lookups) {

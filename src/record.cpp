@@ -110,8 +110,11 @@ void placed(const Place& place) {
         p.count = 1;
         if (p.route == Route::Patch) return patched(rows, std::move(p));
         auto here = [&](const Place& q) { return q.route != Route::Patch && q.call == p.call && q.at == p.at; };
-        // What an earlier generation of the mod was given for this place is over.
-        const auto older = std::erase_if(rows.places, [&](const Place& q) { return here(q) && q.generation < p.generation; });
+        // What an earlier generation of the mod was given for this place is over. A refusal says nothing about the
+        // generation that still runs (a reload that is declined leaves it as it was).
+        const auto older = std::erase_if(rows.places, [&](const Place& q) {
+            return here(q) && q.generation < p.generation && (p.route != Route::Refused || q.route == Route::Refused);
+        });
         for (Place& q : rows.places) {
             // Refused and done stay apart: a second request the adapter turned down does not undo the first.
             if (!here(q) || (q.route == Route::Refused) != (p.route == Route::Refused)) continue;

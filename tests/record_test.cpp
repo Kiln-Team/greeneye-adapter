@@ -55,6 +55,11 @@ static void records() {
           "a newer generation's row replaces the older ones");
     record::placed(place("a", 2, record::Route::CallSite, 0x100, true));
     check(record::snapshot().places.size() == 2, "a call and a hook at one address are two places");
+    record::placed(place("a", 3, record::Route::Refused, 0x100));
+    check(record::snapshot().places.size() == 3, "a declined reload's refusal leaves what runs");
+    record::placed(place("a", 4, record::Route::Refused, 0x100));
+    all = record::snapshot();
+    check(all.places.size() == 3 && all.places[2].generation == 4, "the newest refusal");
 
     for (int i = 0; i < 3; ++i) record::looked_up("a", 1, "48 8B ?? 05", 0x2000);
     record::looked_up("a", 1, "48 8B ?? 05", 0);
@@ -423,6 +428,10 @@ static void reporting(const char* knowledge_dir) {
               mod["writesInPlace"].size() == 1 && mod["writesInPlace"][0]["ref"] == "playerState.attributes.stamina" &&
               mod["writes"] == json::array({"velocity", "stamina", "mana"}),
           "what the knowledge says, for this side");
+    mods[0].generation = 2;
+    const json reloaded = report::build(header, {mods[0]}, record::snapshot(), knowledge, env)["mods"][0];
+    check(reloaded["places"].empty() && reloaded["codeChanges"].size() == 1,
+          "after a reload the places of the generation before are gone, its changes of the code are not");
     check(doc["mods"][1]["status"] == "failed" && doc["mods"][1]["places"].empty() && !doc["mods"][1].contains("writes"),
           "a mod nothing is known about");
     check(report::line(mod) ==
