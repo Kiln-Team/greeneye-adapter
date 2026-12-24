@@ -3,6 +3,7 @@
 // of this exe's code, and the report file as report/live.cpp writes it. This exe stands in for the game.
 #include <windows.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -41,6 +42,7 @@ static uintptr_t g_text = 0;
 static std::vector<uint8_t> g_file;  // the code as the exe had it
 static std::vector<std::string> g_said;
 static unsigned g_generation = 1;
+static std::atomic<int> g_reloaded{0};
 
 static uintptr_t addr(const void* p) { return reinterpret_cast<uintptr_t>(p); }
 
@@ -167,7 +169,9 @@ int main() {
     source.hooks = &hooks;
     source.file = std::filesystem::current_path() / L"greeneye-adapter.json";
     source.adapter = "test";
+    source.reloads = true;
     source.mods = &mods;
+    source.reloaded = [] { ++g_reloaded; };
     source.log = [](const std::string& line) {
         std::printf("log: %s\n", line.c_str());
         g_said.push_back(line);
@@ -202,6 +206,8 @@ int main() {
         Sleep(200);
         if (json next = read_report(source.file); next.is_object()) doc = std::move(next);
     }
+    for (int i = 0; i < 50 && !g_reloaded; ++i) Sleep(20);
+    check(g_reloaded == 1, "the reload is told, once");
     check(doc["mods"][0]["generation"] == 2 && doc["mods"][0]["places"].empty() && doc["mods"][0]["codeChanges"].size() == 2,
           "written again after a reload, by the adapter's own thread");
 
