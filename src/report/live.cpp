@@ -48,12 +48,17 @@ uintptr_t function_start(uintptr_t at) {
     }
 }
 
-std::string module_of(uintptr_t at) {
+HMODULE holder(uintptr_t at) {
     HMODULE module = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(at), &module);
+    return module;
+}
+
+std::string module_of(uintptr_t at) {
+    const HMODULE module = holder(at);
     wchar_t path[1024];
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            reinterpret_cast<LPCWSTR>(at), &module))
-        return {};
+    if (!module) return {};
     const DWORD n = GetModuleFileNameW(module, path, 1024);
     if (!n || n >= 1024) return {};
     const wchar_t* name = path + n;
@@ -80,6 +85,7 @@ Env env() {
             return h->code_state(at, n, &state, &generation) == KILN_OK ? static_cast<int>(state) : -1;
         };
     e.module = &module_of;
+    e.base = [](uintptr_t at) { return reinterpret_cast<uintptr_t>(holder(at)); };
     return e;
 }
 

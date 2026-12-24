@@ -63,4 +63,5 @@ target_include_directories(greeneye-adapter PRIVATE "${CMAKE_CURRENT_BINARY_DIR}
 option(GREENEYE_TESTS "Build the Windows tests (tests/hooks.sh)" OFF)
 if(GREENEYE_TESTS)
     include(tests/hooks.cmake)
+    include(tests/record_win.cmake)
 endif()

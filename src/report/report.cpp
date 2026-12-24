@@ -30,17 +30,20 @@ Writes writes_in(uintptr_t lo, uintptr_t hi) {
     return Writes(g_writes.lower_bound(lo), g_writes.lower_bound(hi));
 }
 
-std::string hex(uintptr_t at, const Env& env) {
+// "+0x1234" into the game's exe, "other.dll+0x1234" into another module.
+std::string offset(uintptr_t at, const Env& env) {
+    const uintptr_t base = env.base ? env.base(at) : env.image;
+    if (!base) return "outside any module";
     char text[32];
-    std::snprintf(text, sizeof text, "+0x%llx", static_cast<unsigned long long>(at - env.image));
-    return text;
+    std::snprintf(text, sizeof text, "+0x%llx", static_cast<unsigned long long>(at - base));
+    return base == env.image || !env.module ? std::string(text) : env.module(at) + text;
 }
 
 // "in <function>" for an address inside a function Kiln names, else its offset.
 std::string where(uintptr_t at, const Env& env) {
     const uintptr_t start = env.start ? env.start(at) : 0;
     const std::string name = start && start != at && env.name ? env.name(start) : std::string();
-    return name.empty() ? "at " + hex(at, env) : "in " + name;
+    return name.empty() ? "at " + offset(at, env) : "in " + name;
 }
 
 // Where the jump at `at` leads, its bytes being `code` (n of them); 0: no jump there.
@@ -129,16 +132,16 @@ void before(json& row, const record::Place& p, const Env& env) {
 json place_row(const record::Place& p, const Env& env) {
     const uintptr_t function = p.function ? p.function : (p.call || p.route == Route::Patch ? 0 : p.at);
     const std::string name = function && env.name ? env.name(function) : std::string();
-    json row = {{"route", record::word(p.route)}, {"offset", hex(p.at, env)}};
+    json row = {{"route", record::word(p.route)}, {"offset", offset(p.at, env)}};
     if (p.call) {
         const uintptr_t start = env.start ? env.start(p.at) : 0;
         const std::string caller = start && env.name ? env.name(start) : std::string();
         row["call"] = true;
-        row["where"] = caller.empty() ? "at " + hex(p.at, env)
+        row["where"] = caller.empty() ? "at " + offset(p.at, env)
                                       : "one call of " + (name.empty() ? std::string("a function Kiln has no name for") : name) +
                                             " in " + caller;
     } else {
-        row["where"] = name.empty() ? "at " + hex(p.at, env) : name;
+        row["where"] = name.empty() ? "at " + offset(p.at, env) : name;
     }
     if (!name.empty()) row["function"] = name;
     if (!p.module.empty()) row["module"] = p.module;
@@ -149,7 +152,7 @@ json place_row(const record::Place& p, const Env& env) {
 }
 
 json change_row(const record::Place& p, const Env& env) {
-    json row = {{"offset", hex(p.at, env)}, {"where", where(p.at, env)}, {"bytes", p.bytes},
+    json row = {{"offset", offset(p.at, env)}, {"where", where(p.at, env)}, {"bytes", p.bytes},
                 {"restored", p.restored}, {"times", p.count}};
     before(row, p, env);
     return row;

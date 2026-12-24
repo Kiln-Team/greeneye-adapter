@@ -2,7 +2,7 @@
 // <kiln>/state/greeneye-adapter.json: per mod, every place it asked for and how it was done, by Kiln's name where there is
 // one, what else had patched a place first, the changes it made to the code itself, what it did not find, and from what is
 // known about the mod (knowledge/) the fields it writes by itself. Built from the record (record.h) on the adapter's own
-// thread; no address of this computer is written, only offsets into the game's exe.
+// thread; no address of this computer is written, only offsets into the game's exe or into the DLL a place is in.
 #pragma once
 
 #include <cstddef>
@@ -37,6 +37,7 @@ struct Env {
     std::function<bool(uintptr_t, void*, size_t)> live, original;
     std::function<int(uintptr_t, size_t)> state;      // kiln.hooks code_state (KILN_CODE_*); -1: not known
     std::function<std::string(uintptr_t)> module;     // the file name of the module that holds an address; "": none
+    std::function<uintptr_t(uintptr_t)> base;         // where that module starts; 0: none holds it. Null: all is the exe's
 };
 
 // What was at `at` before the adapter (a mod's hook) or a mod wrote there: kept the first time, for "before". Any thread.

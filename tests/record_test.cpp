@@ -382,7 +382,14 @@ static void reporting(const char* knowledge_dir) {
         return at < base || at >= base + 0x100000 ? -1 : at == base + 0x5000 || at == base + 0x7000 ? 2 : 1;
     };
     env.module = [](uintptr_t at) {
-        return std::string(at == 0x7fee00001234 ? "othermod.dll" : at == 0x7fee00005000 ? "Kiln-Core.dll" : "");
+        return std::string(at == 0x7fee00001234   ? "othermod.dll"
+                           : at == 0x7fee00005000 ? "Kiln-Core.dll"
+                           : at == 0x7ff000001000 ? "XInput1_4.dll"
+                                                  : "");
+    };
+
+    env.base = [](uintptr_t at) {
+        return at >= base && at < base + 0x100000 ? base : at >= 0x7ff000000000 && at < 0x7ff000100000 ? 0x7ff000000000 : uintptr_t(0);
     };
 
     const json knowledge = json::parse(R"([{"format":1,"id":"air-time","name":"Air Time","version":"1.0.3",
@@ -411,6 +418,9 @@ static void reporting(const char* knowledge_dir) {
     check(by_route["other DLL"]["module"] == "XInput1_4.dll" && !by_route["other DLL"].contains("function") &&
               !by_route["other DLL"].contains("before"),
           "another DLL: no name, and nothing said about what was there");
+    check(by_route["other DLL"]["offset"] == "XInput1_4.dll+0x1000" && by_route["other DLL"]["where"] == "at XInput1_4.dll+0x1000" &&
+              by_route["own jump"]["offset"] == "+0x6000",
+          "offsets into the module, not addresses of this computer");
     check(by_route["call site"]["where"] == "one call of ui.hintRow in world.playerSystem" &&
               by_route["call site"]["function"] == "ui.hintRow" && by_route["call site"]["before"] == "game",
           "one call");
