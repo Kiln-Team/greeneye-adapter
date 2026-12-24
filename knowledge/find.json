@@ -20,7 +20,14 @@
  ],
  "features": [
   {
-   "what": "Finds the places, fields and item data in the game it needs",
+   "what": "Finds the places and fields in the game it needs",
+   "side": "client",
+   "kinds": {
+    "lookup": 3
+   }
+  },
+  {
+   "what": "Knows the game's items, their pictures and the recipes you have",
    "side": "client",
    "functions": [
     {
@@ -42,7 +49,6 @@
    ],
    "kinds": {
     "hook": 3,
-    "lookup": 3,
     "redirect": 1,
     "state-read": 1
    }
@@ -146,6 +152,10 @@
      "how": "called"
     },
     {
+     "id": "render.instanceStage",
+     "how": "one call redirected"
+    },
+    {
      "id": "render.outlineColour",
      "how": "hooked"
     },
@@ -170,10 +180,6 @@
      "how": "used"
     },
     {
-     "id": "render.instanceStage",
-     "how": "used"
-    },
-    {
      "id": "render.instanceTransform",
      "how": "used"
     },
@@ -186,7 +192,7 @@
      "how": "used"
     }
    ],
-   "unnamed": 2,
+   "unnamed": 1,
    "kinds": {
     "call": 2,
     "hook": 2,
@@ -239,9 +245,7 @@
   {
    "what": "Marks sit under the map mod's minimap, and the map mod can pin and borrow the search",
    "side": "client",
-   "unnamed": 1,
    "kinds": {
-    "call": 1,
     "state-write": 1
    },
    "writes": [
@@ -293,20 +297,15 @@
    "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
    "side": "both",
    "shared": true,
-   "unnamed": 2,
    "kinds": {
-    "hook": 1,
-    "lookup": 2,
-    "redirect": 1
+    "lookup": 2
    }
   },
   {
    "what": "Keys and controller buttons you can rebind, hidden from the game while the mod uses them",
    "side": "client",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "hook": 1,
     "key": 2,
     "pad": 1,
     "setting": 1,
@@ -317,9 +316,7 @@
    "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
    "side": "both",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "call": 1,
     "key": 2,
     "kiln": 3,
     "save": 2,
@@ -340,17 +337,8 @@
    "what": "Its older hook helpers: hooks, calls and finding code and data by name",
    "side": "both",
    "shared": true,
-   "functions": [
-    {
-     "id": "content.itemRegistryFind",
-     "how": "hooked"
-    }
-   ],
-   "unnamed": 4,
    "kinds": {
-    "hook": 3,
-    "lookup": 3,
-    "redirect": 2
+    "lookup": 3
    }
   },
   {
@@ -360,7 +348,6 @@
    "kinds": {
     "lookup": 1,
     "state-read": 1,
-    "state-write": 1,
     "ui": 2
    },
    "draws": true

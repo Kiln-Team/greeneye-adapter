@@ -26,6 +26,10 @@
    "side": "both"
   },
   {
+   "name": "falling speed",
+   "side": "both"
+  },
+  {
    "name": "the glider",
    "side": "both"
   }
@@ -179,10 +183,7 @@
   {
    "what": "Works with the map mod's pins, levels and live view",
    "side": "client",
-   "unnamed": 2,
-   "kinds": {
-    "call": 2
-   }
+   "kinds": {}
   },
   {
    "what": "The game's own teleport cast, also where the game forbids travel, in the air and under water",
@@ -194,12 +195,10 @@
     },
     {
      "id": "world.playerSystem",
-     "how": "one call redirected"
+     "how": "a call inside it redirected"
     }
    ],
-   "unnamed": 1,
    "kinds": {
-    "call": 1,
     "redirect": 2,
     "state-write": 1
    },
@@ -234,7 +233,7 @@
     },
     {
      "id": "world.guardedTeleportUpdate",
-     "how": "one call redirected"
+     "how": "a call inside it redirected"
     },
     {
      "id": "world.markWritten",
@@ -260,7 +259,7 @@
    "writes": [
     "the teleport target"
    ],
-   "own": "Kiln's teleport moves a player at once; this waits for the ground and can bring you back"
+   "own": "Kiln's teleport moves a player at once, this waits for the ground and can bring you back"
   },
   {
    "what": "Stays under the world's ceiling and knows the ground far away",
@@ -282,23 +281,23 @@
    "functions": [
     {
      "id": "players.fallDamage",
-     "how": "one call redirected"
+     "how": "a call inside it redirected"
     },
     {
      "id": "players.fallDetection",
-     "how": "one call redirected"
+     "how": "a call inside it redirected"
     },
     {
      "id": "players.glider",
-     "how": "one call redirected"
+     "how": "a call inside it redirected"
     },
     {
      "id": "players.gravity",
-     "how": "one call redirected"
+     "how": "a call inside it redirected"
     },
     {
      "id": "players.motion",
-     "how": "one call redirected"
+     "how": "a call inside it redirected"
     }
    ],
    "kinds": {
@@ -307,6 +306,7 @@
    },
    "writes": [
     "fall damage",
+    "falling speed",
     "the glider"
    ],
    "own": "Kiln has no field for a pending fall or a player's glider block"
@@ -333,20 +333,15 @@
    "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
    "side": "both",
    "shared": true,
-   "unnamed": 2,
    "kinds": {
-    "hook": 1,
-    "lookup": 2,
-    "redirect": 1
+    "lookup": 2
    }
   },
   {
    "what": "Keys and controller buttons you can rebind, hidden from the game while the mod uses them",
    "side": "client",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "hook": 1,
     "key": 2,
     "pad": 1,
     "setting": 1,
@@ -357,9 +352,7 @@
    "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
    "side": "both",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "call": 1,
     "key": 2,
     "kiln": 3,
     "save": 2,

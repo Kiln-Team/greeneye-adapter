@@ -41,9 +41,9 @@ with tempfile.TemporaryDirectory() as tmp:
     ])
     put(root / "ref/some-mod/mod.json", {"id": "some-mod", "name": "Some Mod", "version": "2.0"})
 
-    def run(features, fns="{}", *extra):
+    def run(features, fns="{}", *extra, more=""):
         put(root / "features.py",
-            "from knowledge_features import F, Mod\n"
+            f"from knowledge_features import F, Mod\n{more}\n"
             f"MODS = [Mod('some-mod', 'some-mod/mod.json', features=[{features}], fns={fns}, notes=['A note.'])]\n"
             "SHARED = {}\n")
         return subprocess.run(
@@ -68,7 +68,8 @@ with tempfile.TemporaryDirectory() as tmp:
               and feature["fields"] == [{"ref": "playerState.attributes.stamina", "how": "writes in place"}],
               f"what it writes: {doc}")
         text = (root / "out/T.md").read_text()
-        check("Some Mod" in text and "A note." in text, "the page")
+        check("Some Mod" in text and "A note." in text and "Hook on `world.playerSystem`." in text
+              and "by name | A Kiln hook on that function | 1 |" in text, "the page")
         check(run(good, "{}", "--check").returncode == 0, "--check on fresh files")
         put(root / "out/some-mod.json", "{}\n")
         stops(run(good, "{}", "--check"), "not up to date", "--check on a changed file")
@@ -77,7 +78,20 @@ with tempfile.TemporaryDirectory() as tmp:
     stops(run(good.replace("attributes.stamina", "attributes.stanima")), "not a registry field", "a wrong registry ref")
     stops(run("F('x', '1')"), "no feature holds row(s) [2]", "a row left out")
     stops(run("F('x', '1-3')"), "which has none", "a row that is not there")
-    stops(run("F('x', '1-2'), F('y', '2')"), "in two features", "a row twice")
+    stops(run("F('x', '1-2', writes=['x']), F('y', '2')"), "in two features", "a row twice")
+    stops(run("F('x', '1-2')"), "does not say what it writes", "a write without a name")
+    stops(run("F('x', '1-2', writes=['x'], quiet=True)"), "is quiet and touches the game", "a hook left off the page")
+
+    # What the audit's kind or address does not say: calls inside a function, another kind, nothing of the game's.
+    result = run("F('Looks', '1'), F('Counts', '2')", more="KINDS = {'some-mod/1': 'redirect'}\nINSIDE = ['some-mod/1']\n"
+                                                           "NOT_THE_GAMES = {'about the mod\\'s own things': ['some-mod/2']}")
+    check(result.returncode == 0, "rows set right by hand: " + result.stderr[-300:])
+    if result.returncode == 0:
+        doc, text = json.loads((root / "out/some-mod.json").read_text()), (root / "out/T.md").read_text()
+        check(doc["features"][0]["functions"] == [{"id": "world.playerSystem", "how": knowledge.INSIDE}]
+              and doc["features"][1]["kinds"] == {} and "Takes over calls inside `world.playerSystem`." in text
+              and "- Counts" in text and "1 about the mod's own things" in text,
+              "calls inside a function, and a row that is none of the game's")
 
     try:
         knowledge_match.Lists({"entries": []}, [[{"id": "world.gone"}]], root, {})
