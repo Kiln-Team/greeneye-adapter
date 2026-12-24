@@ -39,10 +39,11 @@
 // for a function of another DLL: the slot's thunk is the hook's entry (priority 1, newest first, as every hosted engine's mod
 // links), and the thunk's destination is first the hook's own continuation, so it only passes through until Swap stores the
 // detour. Kiln's links on the same function then see the game's caller(), not the mod's detour. A redirected call whose function
-// is on kWhole and has no other caller is such a hook on the function (WholeCall); any other redirected call stays a call patch.
-// A place inside a function, a mod's prologue that does more than move the game's instructions (kiln/same_code.h) and a
-// function Kiln takes no hook on keep Greeneye's own jump. Every place a generation got when it became active is recorded
-// (record.h) with its route and, when a better one was not taken, why.
+// is on kWhole and has no other caller is such a hook on the function (WholeCall), with priority 2: its detour ran at the call,
+// before anything at the function's start. Any other redirected call stays a call patch. A place inside a function, a mod's
+// prologue that does more than move the game's instructions (kiln/same_code.h), a function Kiln takes no hook on and one with an
+// own jump in front of Kiln's (OwnJumpInFront) keep Greeneye's own jump. Every place a generation got when it became active is
+// recorded (record.h) with its route and, when a better one was not taken, why.
 //
 // Reloads (only with greeneye\hotreload.enable): mods load from shadow copies in
 // greeneye\<id>\.hot\, so a build can replace greeneye\<id>\<dll> while the game runs. A watcher
@@ -157,7 +158,7 @@ struct Slot {
     // For the record and the Gate's note:
     const char* why = "";          // why this route and no better one (static text)
     uint8_t* reached = nullptr;    // the function reached here: the target, or what the call calls; null: not one
-    std::string module;            // the other DLL the target is in
+    std::string module, modulePath; // the other DLL the target is in: file name and full path
     std::string source;            // the words of the note on Greeneye's own patch here
 };
 
@@ -478,8 +479,8 @@ bool InExe(uintptr_t a)
     return a >= base && a < base + size;
 }
 
-// The DLL that holds `at`: where it is loaded, its image's size and file name.
-bool ModuleOf(const uint8_t* at, uint8_t*& base, size_t& size, std::string& name)
+// The DLL that holds `at`: where it is loaded, its image's size, file name and full path.
+bool ModuleOf(const uint8_t* at, uint8_t*& base, size_t& size, std::string& name, std::string* full = nullptr)
 {
     HMODULE m = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -495,6 +496,7 @@ bool ModuleOf(const uint8_t* at, uint8_t*& base, size_t& size, std::string& name
     if (!n || n >= 1024) return false;
     const wchar_t* slash = wcsrchr(path, L'\\');
     name = Narrow(slash ? slash + 1 : path);
+    if (full) *full = Narrow(path);
     return true;
 }
 
@@ -560,6 +562,19 @@ bool SamePrologue(const Slot& s, bool inExe, const uint8_t* code, size_t codeSiz
     return kgreeneye::same_code(original, at, s.length, theirs, codeSize);
 }
 
+// Did a hook at the start of `target` go over another hook's jump there, Kiln's say, as Greeneye's own jump? That one runs before
+// everything Kiln has in its chain, so a later hook must not go into the chain: it would run after it.
+bool OwnJumpInFront(const uint8_t* target)
+{
+    for (const auto& s : g_slots) {
+        if (s->target != target || s->call || s->chained || !s->writeLength) continue;
+        const jumppatch::Kind before = jumppatch::KindOf(s->saved);
+        if (before == jumppatch::Rel32 || before == jumppatch::RipIndirect) return true;
+    }
+    return false;
+}
+constexpr const char* kInFront = "an earlier hook of this function is Greeneye's own jump in front of Kiln's hooks";
+
 // Where Kiln may hook the start of s; else why s keeps Greeneye's own jump. Also sets s.reached (and s.module).
 const char* KilnSpot(Slot& s, const uint8_t* code, size_t codeSize, place::Spot& spot)
 {
@@ -567,18 +582,24 @@ const char* KilnSpot(Slot& s, const uint8_t* code, size_t codeSize, place::Spot&
     const bool inExe = InExe(spot.target);
     if (inExe) {
         // a leaf has no unwind data, so a function Kiln lists counts as one too
-        if (!FunctionStart(s.target) && !kgreeneye::names::table().own(spot.target)) return "an address inside a function";
+        if (!FunctionStart(s.target) && !kgreeneye::names::table().own(spot.target)) {
+            DWORD64 image = 0;
+            return RtlLookupFunctionEntry(spot.target, &image, nullptr) ? "an address inside a function"
+                                                                        : "code without unwind data that Kiln does not list";
+        }
     } else {
         uint8_t* base = nullptr;
         size_t size = 0;
-        if (!ModuleOf(s.target, base, size, s.module)) return "an address in no DLL";
+        if (!ModuleOf(s.target, base, size, s.module, &s.modulePath)) return "an address in no DLL";
         if (!SafeModuleStart(base, size, static_cast<uint32_t>(s.target - base))) return "an address inside a function of another DLL";
         spot.module = s.module.c_str();
         spot.module_base = reinterpret_cast<uintptr_t>(base);
+        spot.module_path = s.modulePath.c_str();
     }
     s.reached = s.target;
     if (code && !SamePrologue(s, inExe, code, codeSize)) return "brings its own first instructions";
     if (StagedAt(s.target, false)) return "an earlier hook of the same start at this place is Greeneye's own jump";
+    if (OwnJumpInFront(s.target)) return kInFront;
     return nullptr;
 }
 
@@ -593,8 +614,7 @@ bool ChainHook(Slot& s, const place::Spot& spot, bool* refused)
     const KilnResult rc = g_chain->place(s.owner->info.id, spot, s.thunk, reinterpret_cast<void**>(s.thunk + 16), &s.link);
     s.why = s.link.why;
     if (rc != KILN_OK) {
-        VirtualFree(s.thunk, 0, MEM_RELEASE);
-        s.thunk = nullptr;
+        s.thunk = nullptr; // never freed: a hook that failed late may have been reachable, with a thread in it
         *refused = rc == KILN_ERR_REVOKED;
         return false;
     }
@@ -659,6 +679,7 @@ bool WholeCall(Slot& s, bool* refused)
     for (const auto& other : g_slots)
         if (other->call && other->target == s.target && other->writeLength)
             return s.why = "an earlier redirect of this call is a call patch", false;
+    if (OwnJumpInFront(s.reached)) return s.why = kInFront, false;
     uint8_t live[5], original[5];
     PrepareCode();
     if (!g_codeFromFile || !OriginalCode(reinterpret_cast<uintptr_t>(s.target), original, 5))
@@ -667,7 +688,9 @@ bool WholeCall(Slot& s, bool* refused)
     const auto* refs = CallsOf(callee);
     if (!refs) return s.why = "the game's code could not be searched for other callers", false;
     if (const char* why = kgreeneye::callgraph::only_call(*refs, reinterpret_cast<uintptr_t>(s.target))) return s.why = why, false;
-    return ChainHook(s, {callee}, refused);
+    place::Spot spot{callee};
+    spot.call = true;
+    return ChainHook(s, spot, refused);
 }
 
 // The function the game's call at `call` calls, from the file's code, else from the live bytes.

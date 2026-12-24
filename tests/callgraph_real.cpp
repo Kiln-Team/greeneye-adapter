@@ -71,7 +71,9 @@ int main(int argc, char** argv) {
                     why ? ": " : "", why ? why : "");
         failed += why != nullptr;
     }
-    const bool quick = best < 50;
-    std::printf("%s one pass over .text 0x%zx and the data: %.1f ms (limit 50)\n", quick ? "PASS" : "FAIL", text, best);
+    // Meant to take about 50 ms, once per process. The runners are shared, so only ten times that fails: a search that became
+    // slow by itself, not a busy machine.
+    const bool quick = best < 500;
+    std::printf("%s one pass over .text 0x%zx and the data: %.1f ms (meant: 50, fails at 500)\n", quick ? "PASS" : "FAIL", text, best);
     return failed || !quick ? 1 : 0;
 }

@@ -3,8 +3,9 @@
 # Hooks, names and redirected calls. The parts without Windows run on Linux with ASan and UBSan; hot.cpp over a fake Kiln is
 # cross-built and run under Wine (UBSan in trap mode). No game.
 #   tools/run exec <worktree> --need wine --need xwin --need clang-asan -- bash tests/hooks.sh
-# With a game exe it also measures the search for other callers over it (--need game-exes):
-#   KILN_TEST_EXE=<enshrouded.exe> KILN_TEST_RVAS="name=0xRVA ..." bash tests/hooks.sh
+# With a game exe it also measures the search for other callers over it (--need game-exes), and the same for a second one:
+#   KILN_TEST_EXE=<enshrouded.exe> KILN_TEST_RVAS="name=0xRVA ..." \
+#   KILN_TEST_EXE2=<enshrouded_server.exe> KILN_TEST_RVAS2="name=0xRVA ..." bash tests/hooks.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/..
@@ -64,6 +65,8 @@ if [[ -n ${KILN_TEST_EXE:-} ]]; then
         "$root/src/kiln/callgraph.cpp" -o "$out/callgraph_real"
     # shellcheck disable=SC2086  # one argument per function
     "$out/callgraph_real" "$KILN_TEST_EXE" $KILN_TEST_RVAS || failed=1
+    # shellcheck disable=SC2086
+    [[ -z ${KILN_TEST_EXE2:-} ]] || "$out/callgraph_real" "$KILN_TEST_EXE2" $KILN_TEST_RVAS2 || failed=1
 fi
 (linux) > "$out/linux.log" 2>&1 &
 linux_job=$!

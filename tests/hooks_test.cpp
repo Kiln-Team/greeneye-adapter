@@ -3,6 +3,7 @@
 // function, function starts of another DLL, and where a hook goes in a fake Kiln.
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -250,6 +251,22 @@ static void callgraph_test() {
     CHECK(callgraph::only_call(run(pad, none), text) != nullptr);  // nothing calls it
     CHECK(run(call(text, other) + pad, none).calls == 0);          // the other target's call is not this one's
     CHECK(run(Code{0xE8, 0x00}, none).calls == 0);                 // cut off at the end
+
+    // short jumps, from before and from behind the function
+    auto near_target = [&](size_t at, uint8_t op, uint8_t distance) {
+        Code c(0x900, 0x90);
+        const Code first = call(text, target);
+        std::memcpy(c.data(), first.data(), first.size());
+        c[at] = op, c[at + 1] = distance;
+        return callgraph::only_call(run(c, none), text);
+    };
+    CHECK(near_target(0x7E0, 0xEB, 0x1E) != nullptr);
+    CHECK(near_target(0x7E0, 0xEB, 0x1D) == nullptr);  // one byte short of it
+    CHECK(near_target(0x810, 0x74, 0xEE) != nullptr);
+    CHECK(near_target(0x800 - 129, 0x7F, 0x7F) != nullptr);  // as far as they reach
+    CHECK(near_target(0x800 + 126, 0xEB, 0x80) != nullptr);
+    CHECK(near_target(0x810, 0x90, 0xEE) == nullptr);
+    CHECK(run(Code(0x800, 0x90) + Code{0xEB}, none).jumps == 0);  // cut off at the end
 }
 
 // ---- function starts of another DLL -------------------------------------------------------------
@@ -313,8 +330,7 @@ struct Laid {
 static std::vector<Laid> g_laid;
 static std::vector<KilnHandle> g_revoked, g_unsubscribed;
 static KilnResult g_wrap_rc = KILN_OK, g_raw_rc = KILN_OK, g_open_rc = KILN_OK;
-static uintptr_t g_open_base = 0x7000000;
-static int g_opened = 0;
+static std::map<std::string, uintptr_t> g_loaded;  // DLLs by name and by path
 static uint32_t g_targets = 0;
 
 static KilnResult KILN_CALL raw_detour(KilnOwner o, uintptr_t target, const KilnHookOrder* order, void*, void** original,
@@ -340,10 +356,11 @@ static KilnResult KILN_CALL stats(KilnHooksStats* st) {
     st->targets_cap = 512;
     return KILN_OK;
 }
-static KilnResult KILN_CALL open_module(KilnOwner, KilnStr, KilnHooksModule* out) {
-    ++g_opened;
+static KilnResult KILN_CALL open_module(KilnOwner, KilnStr name, KilnHooksModule* out) {
     if (g_open_rc != KILN_OK) return g_open_rc;
-    out->base = g_open_base;
+    const auto it = g_loaded.find(std::string(name.ptr, name.len));
+    if (it == g_loaded.end()) return KILN_ERR_NOT_FOUND;
+    out->base = it->second;
     return KILN_OK;
 }
 
@@ -385,10 +402,11 @@ static void place_test() {
     place::Placer placer;
     placer.use({&hooks, &gf, wrap::find(&gf), &t});
     auto hook = [&](uintptr_t target, place::Chained* c, const char* mod = "find", const char* module = nullptr,
-                    uintptr_t base = 0) {
+                    uintptr_t base = 0, const char* path = nullptr, bool call = false) {
         void* original = nullptr;
-        return placer.place(7, mod, {target, module, base}, reinterpret_cast<void*>(0x9999), &original, c);
+        return placer.place(7, mod, {target, module, base, path, call}, reinterpret_cast<void*>(0x9999), &original, c);
     };
+    auto whole = [&](uintptr_t target, place::Chained* c) { return hook(target, c, "find", nullptr, 0, nullptr, true); };
     place::Chained c;
 
     g_laid.clear();
@@ -403,6 +421,11 @@ static void place_test() {
     CHECK(hook(0x2000, &c) == KILN_OK && c.route == record::Route::Link && std::strstr(c.why, "wrap"));
     CHECK(g_laid.size() == 1 && !g_laid[0].wrapper && g_laid[0].label == "greeneye:find ui.playStateUi");
     const place::Chained linked = c;
+    // a hook that stands for the function's only call runs before every hook at the function's start, as the call does
+    CHECK(whole(0x2000, &c) == KILN_OK && c.route == record::Route::Link && g_laid.back().priority == 2 &&
+          g_laid.back().flags == KILN_HOOK_NEWEST_FIRST);
+    g_wrap_rc = KILN_OK;
+    CHECK(whole(0x2000, &c) == KILN_OK && c.route == record::Route::Wrap && g_laid.back().priority == 2);
     g_wrap_rc = KILN_ERR_REVOKED;
     g_laid.clear();
     CHECK(hook(0x2000, &c) == KILN_ERR_REVOKED && c.route == record::Route::Refused && g_laid.empty());
@@ -423,16 +446,23 @@ static void place_test() {
     g_targets = 0;
 
     g_laid.clear();
-    CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000) == KILN_OK && c.route == record::Route::Foreign);
-    CHECK(hook(0x7002000, &c, "air-time", "xinput1_4.dll", 0x7000000) == KILN_OK);
-    CHECK(g_opened == 1 && g_laid.size() == 2 && !g_laid[0].wrapper && g_laid[0].label == "greeneye:find");
+    const char* const system = "C:\\Windows\\System32\\xinput1_4.dll";
+    const char* const proxy = "C:\\Games\\xinput1_4.dll";
+    CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, system) != KILN_OK && *c.why);  // not loaded yet
+    g_loaded = {{"xinput1_4.dll", 0x7000000}, {system, 0x7000000}, {proxy, 0x8000000}};
+    CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, system) == KILN_OK && c.route == record::Route::Foreign);
+    CHECK(hook(0x7002000, &c, "air-time", "xinput1_4.dll", 0x7000000, system) == KILN_OK);
+    CHECK(g_laid.size() == 2 && !g_laid[0].wrapper && g_laid[0].label == "greeneye:find" && g_laid[0].priority == 1);
     const place::Chained foreign = c;
-    CHECK(hook(0x8001000, &c, "find", "xinput1_4.dll", 0x8000000) != KILN_OK && *c.why);  // another module of that name
+    CHECK(hook(0x8001000, &c, "find", "xinput1_4.dll", 0x8000000, proxy) == KILN_OK);  // another DLL of that name
+    CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, "\\\\?\\elsewhere") == KILN_OK);  // a path Kiln does not find
+    CHECK(hook(0x8001000, &c, "find", "xinput1_4.dll", 0x8000000, "\\\\?\\elsewhere") != KILN_OK && *c.why);  // its name is another DLL's
     g_open_rc = KILN_ERR_UNAVAILABLE;
-    CHECK(hook(0x9001000, &c, "find", "denied.dll", 0x9000000) != KILN_OK && *c.why && g_opened == 2);
-    CHECK(hook(0x9001000, &c, "find", "denied.dll", 0x9000000) != KILN_OK && g_opened == 2);  // asked once
+    CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, system) != KILN_OK && *c.why);
+    g_open_rc = KILN_OK;
+    CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, system) == KILN_OK);  // no refusal is remembered
     hooks.header.size = offsetof(KilnHooksApi, open_module);  // an older Kiln
-    CHECK(hook(0xA001000, &c, "find", "old.dll", 0xA000000) != KILN_OK && *c.why && g_opened == 2);
+    CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, system) != KILN_OK && *c.why);
     hooks.header.size = sizeof hooks;
 
     g_revoked.clear();
