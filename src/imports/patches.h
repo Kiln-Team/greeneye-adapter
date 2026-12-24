@@ -24,7 +24,7 @@ struct Env {
     bool (*original)(uintptr_t at, void* out, size_t n) = nullptr;  // the exe file's; null or false: unknown
     bool (*kilns)(uintptr_t at, size_t n) = nullptr;                // every byte here that is not the exe's is Kiln's
     void (*changed)(const Change&) = nullptr;
-    void (*unwatched)(int mod) = nullptr;                           // a range too large to keep was opened
+    void (*unwatched)(int mod) = nullptr;                           // some of its changes are not told: too large, too many
 };
 
 constexpr size_t kMaxRange = 1u << 20, kMaxOpen = 8u << 20, kMaxRuns = 256, kMaxRun = 4096, kMergeGap = 8;
@@ -32,11 +32,11 @@ constexpr size_t kMaxRange = 1u << 20, kMaxOpen = 8u << 20, kMaxRuns = 256, kMax
 void setup(const Env& env);
 bool writable(uint32_t protect);  // a PAGE_* value that lets the owner write
 
-// Mod `mod` is about to make [at, at+n) writable, or to write it: the bytes as they are now are kept. True: it had that open
-// already (a write through WriteProcessMemory leaves it so).
+// Mod `mod` is about to make [at, at+n) writable, or to write it: the bytes as they are now are kept. True: some of it was
+// open already (a write through WriteProcessMemory leaves it so).
 bool opening(int mod, uintptr_t at, size_t n);
 // It has changed the protection of, flushed or written [at, at+n); n = 0: any of its ranges. What differs is told on.
-// `keep`: it can still write there.
+// `keep`: it can still write there. Without it only [at, at+n) is closed: the rest of a range stays watched.
 void touched(int mod, uintptr_t at, size_t n, bool keep);
 void settle(int mod);                  // after GreeneyeModStart: tell what the still open ranges hold now
 void ours(uintptr_t at, size_t n);     // the adapter has just written these bytes (a mod's hook)

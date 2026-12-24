@@ -206,6 +206,20 @@ static void patching() {
     g_changes.clear();
     patches::touched(1, code_at(0x500), 4, false);
     check(g_changes.empty(), "closed once compared");
+    write(0x510, {0x9A});
+    patches::touched(1, code_at(0x504), 16, false);
+    check(g_changes.size() == 1 && g_changes[0].at == code_at(0x510), "closing a part leaves the rest watched");
+
+    reset_code();
+    patches::opening(1, code_at(0x500), 32);
+    patches::touched(1, code_at(0x508), 8, false);  // the middle: open on both sides of it
+    write(0x502, {0x9B});
+    write(0x50A, {0x9C});
+    write(0x518, {0x9D});
+    check(patches::opening(1, code_at(0x518), 1) && !patches::opening(1, code_at(0x508), 4), "what is still open");
+    patches::touched(1, 0, 0, true);
+    check(g_changes.size() == 2 && g_changes[0].at + g_changes[1].at == code_at(0x502) + code_at(0x518),
+          "both sides, and not what was written while closed");
 
     reset_code();
     patches::opening(2, code_at(0x600), 8);
@@ -223,6 +237,7 @@ static void patching() {
     static std::vector<uint8_t> big(patches::kMaxRange + 4096);
     env.text = reinterpret_cast<uintptr_t>(big.data());
     env.text_size = big.size();
+    env.original = nullptr;  // g_file is as large as g_code
     patches::setup(env);
     patches::reset();
     g_changes.clear();
@@ -230,6 +245,10 @@ static void patching() {
     big[0] = 1;
     patches::touched(2, env.text, big.size(), false);
     check(g_unwatched == 1 && g_changes.empty(), "a range too large is said, not kept");
+    patches::opening(2, env.text, 64 * (patches::kMaxRuns + 1));
+    for (size_t i = 0; i <= patches::kMaxRuns; ++i) big[i * 64] ^= 0xFF;
+    patches::touched(2, env.text, 64 * (patches::kMaxRuns + 1), false);
+    check(g_unwatched == 2 && g_changes.size() == patches::kMaxRuns, "more places than are told is said");
 }
 
 // --- the import tables --------------------------------------------------------------------------
@@ -262,6 +281,9 @@ static void parsing(const char* dlls) {
     wild = im;
     wild.put<uint32_t>(testpe::kImports + 16, testpe::kSize - 4);  // the address table
     check(!imports::read_imports(wild.bytes.data(), wild.bytes.size(), out, why), "a wild address table");
+    wild = im;
+    wild.put<uint32_t>(testpe::kImports + 16, testpe::kData + 0x44);
+    check(!imports::read_imports(wild.bytes.data(), wild.bytes.size(), out, why), "an address table across two pages at once");
     wild = im;
     wild.put<uint32_t>(0x3C, 0xFFFFFFF0u);
     check(!imports::read_imports(wild.bytes.data(), wild.bytes.size(), out, why), "a wild header offset");
@@ -446,8 +468,11 @@ static void reporting(const char* knowledge_dir) {
           "a mod nothing is known about");
     check(report::line(mod) ==
               "Air Time 1.4.0: 2 of 5 places by Kiln name (1 function, 1 single call); 1 code patch; 1 refused; "
-              "writes velocity, stamina and mana itself",
+              "version 1.0.3 writes velocity, stamina and mana itself",
           report::line(mod).c_str());
+    json same = mod;
+    same["sameVersion"] = true;
+    check(report::line(same).ends_with("; writes velocity, stamina and mana itself"), "the version that was read");
 
     // The files the DLL carries parse, and the report takes every one of them.
     if (!knowledge_dir) return;

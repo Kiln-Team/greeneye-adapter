@@ -31,7 +31,7 @@ Watch g_watch;
 std::array<Who, kWatched> g_who;
 HMODULE g_self = nullptr;
 BOOLEAN(NTAPI* g_shutting_down)() = nullptr;
-uint8_t* (*g_find)(const char*, void*) = nullptr;  // the loader's host->find and host->read
+uint8_t* (*g_find)(const char*, void*) = nullptr;  // the loader's host->find and host->read: set at the first mod, then only read
 void (*g_read)(const void*, void*, size_t) = nullptr;
 
 // At the game's exit the loader lock is held and other threads are gone, maybe with a lock of ours or Kiln's: only pass through.
@@ -51,7 +51,7 @@ void changed(const patches::Change& c) {
 
 void unwatched(int mod) {
     const Who& who = g_who[static_cast<size_t>(mod)];
-    record::noted(who.id, who.generation.load(), "opened a large part of the game's code for writing; changes there are not listed");
+    record::noted(who.id, who.generation.load(), "opened a large part of the game's code for writing; not every change there is listed");
 }
 
 // --- what the bound functions do ----------------------------------------------------------------
@@ -107,6 +107,7 @@ void note_find(size_t mod, const char* pattern, const uint8_t* found) {
 }
 
 void note_read(size_t mod, const void* p, const void* out, size_t n) {
+    if (!room(mod)) return;
     uintptr_t at = reinterpret_cast<uintptr_t>(p);
     uint8_t call[5] = {};
     if (n >= 5 && in_text(at, 5)) {
@@ -118,7 +119,7 @@ void note_read(size_t mod, const void* p, const void* out, size_t n) {
     } else {
         return;
     }
-    if ((call[0] != 0xE8 && call[0] != 0xE9) || !room(mod)) return;
+    if (call[0] != 0xE8 && call[0] != 0xE9) return;
     g_who[mod].noted.fetch_add(1, std::memory_order_relaxed);
     record::read_code(g_who[mod].id, g_who[mod].generation.load(), at, call, 5);
 }
@@ -279,8 +280,7 @@ void loaded(const Loaded& mod) {
                 who.generation.store(mod.generation);
                 who.noted.store(0);
                 t = &g_tables[mod.index];
-                g_find = *mod.find;
-                g_read = *mod.read;
+                if (!g_find) g_find = *mod.find, g_read = *mod.read;
                 *mod.find = t->find;
                 *mod.read = t->read;
             }

@@ -35,10 +35,11 @@ size_t open_bytes() {
     return n;
 }
 
-// What changed in `o` since it was kept, and keeps what is there now.
-void compare(Open& o, std::vector<Change>& out) {
+// What changed in `o` since it was kept, and keeps what is there now. False: more places than are told on.
+bool compare(Open& o, std::vector<Change>& out) {
+    bool all = true;
     std::vector<uint8_t> now(o.was.size());
-    if (!g_env.read(o.at, now.data(), now.size())) return;
+    if (!g_env.read(o.at, now.data(), now.size())) return true;
     std::vector<std::pair<size_t, size_t>> runs;  // [first, past the last] changed byte of the mod's
     for (size_t i = 0; i < now.size();) {
         if (now[i] == o.was[i]) {
@@ -51,6 +52,7 @@ void compare(Open& o, std::vector<Change>& out) {
             // Near runs are one change (an instruction rewritten keeps some of its bytes).
             if (!runs.empty() && i - runs.back().second <= kMergeGap && j - runs.back().first <= kMaxRun) runs.back().second = j;
             else if (runs.size() < kMaxRuns) runs.emplace_back(i, j);
+            else all = false;
         }
         i = j;
     }
@@ -65,6 +67,13 @@ void compare(Open& o, std::vector<Change>& out) {
         out.push_back(std::move(c));
     }
     o.was = std::move(now);
+    return all;
+}
+
+// The part of `o` from `lo` to `hi`, as an entry of its own.
+Open part(const Open& o, uintptr_t lo, uintptr_t hi) {
+    const auto from = o.was.begin() + static_cast<std::ptrdiff_t>(lo - o.at);
+    return {o.mod, lo, std::vector<uint8_t>(from, from + static_cast<std::ptrdiff_t>(hi - lo))};
 }
 
 // Outside the lock: the Gate and the record take their own.
@@ -86,7 +95,7 @@ bool writable(uint32_t protect) {
 }
 
 bool opening(int mod, uintptr_t at, size_t n) {
-    bool covered = false, too_large = false;
+    bool open_before = false, too_large = false;
     uintptr_t lo = 0, hi = 0;
     if (!g_env.read || !clip(at, n, lo, hi)) return false;
     try {
@@ -96,7 +105,10 @@ bool opening(int mod, uintptr_t at, size_t n) {
         // One range for everything of the mod's that overlaps or touches.
         uintptr_t first = lo, last = hi;
         for (const Open& o : g_open)
-            if (o.mod == mod && o.at <= hi && lo <= o.end()) first = (std::min)(first, o.at), last = (std::max)(last, o.end());
+            if (o.mod == mod && o.at <= hi && lo <= o.end()) {
+                first = (std::min)(first, o.at), last = (std::max)(last, o.end());
+                open_before = open_before || (o.at < hi && lo < o.end());
+            }
         if (last - first > kMaxRange || open_bytes() + (last - first) > kMaxOpen) {
             too_large = true;
         } else {
@@ -112,28 +124,31 @@ bool opening(int mod, uintptr_t at, size_t n) {
     } catch (...) {
     }
     if (too_large && g_env.unwatched) g_env.unwatched(mod);
-    return covered;
+    return open_before;
 }
 
 void touched(int mod, uintptr_t at, size_t n, bool keep) {
     std::vector<Change> changes;
+    bool all = true;
     uintptr_t lo = 0, hi = 0;
     if (!g_env.read || (n && !clip(at, n, lo, hi))) return;
     try {
         std::lock_guard lock(g_mu);
-        for (size_t i = 0; i < g_open.size();) {
-            Open& o = g_open[i];
-            if (o.mod != mod || (n && (o.at >= hi || lo >= o.end()))) {
-                ++i;
-                continue;
-            }
-            compare(o, changes);
-            if (keep) ++i;
-            else g_open.erase(g_open.begin() + static_cast<std::ptrdiff_t>(i));
+        std::vector<Open> rest;  // what stays open beside a part that was closed
+        for (Open& o : g_open) {
+            if (o.mod != mod || (n && (o.at >= hi || lo >= o.end()))) continue;
+            all = compare(o, changes) && all;
+            if (keep) continue;
+            if (n && o.at < lo) rest.push_back(part(o, o.at, lo));
+            if (n && hi < o.end()) rest.push_back(part(o, hi, o.end()));
+            o.was.clear();
         }
+        std::erase_if(g_open, [](const Open& o) { return o.was.empty(); });
+        for (Open& o : rest) g_open.push_back(std::move(o));
     } catch (...) {
     }
     tell(changes);
+    if (!all && g_env.unwatched) g_env.unwatched(mod);
 }
 
 void settle(int mod) { touched(mod, 0, 0, true); }
