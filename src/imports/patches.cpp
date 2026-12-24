@@ -20,7 +20,8 @@ std::mutex g_mu;
 Env g_env;
 std::vector<Open> g_open;
 
-// [at, at+n) cut down to the exe's code. False: none of it is code.
+// [at, at+n) cut down to the exe's code. False: none of it is code. Needs no lock (setup() ran before any mod), so a mod
+// that changes the protection of its own data every frame takes none.
 bool clip(uintptr_t at, size_t n, uintptr_t& lo, uintptr_t& hi) {
     const uintptr_t end = n > UINTPTR_MAX - at ? UINTPTR_MAX : at + n;
     lo = (std::max)(at, g_env.text);
@@ -86,10 +87,10 @@ bool writable(uint32_t protect) {
 
 bool opening(int mod, uintptr_t at, size_t n) {
     bool covered = false, too_large = false;
+    uintptr_t lo = 0, hi = 0;
+    if (!g_env.read || !clip(at, n, lo, hi)) return false;
     try {
         std::lock_guard lock(g_mu);
-        uintptr_t lo = 0, hi = 0;
-        if (!g_env.read || !clip(at, n, lo, hi)) return false;
         for (const Open& o : g_open)
             if (o.mod == mod && o.at <= lo && hi <= o.end()) return true;
         // One range for everything of the mod's that overlaps or touches.
@@ -116,10 +117,10 @@ bool opening(int mod, uintptr_t at, size_t n) {
 
 void touched(int mod, uintptr_t at, size_t n, bool keep) {
     std::vector<Change> changes;
+    uintptr_t lo = 0, hi = 0;
+    if (!g_env.read || (n && !clip(at, n, lo, hi))) return;
     try {
         std::lock_guard lock(g_mu);
-        uintptr_t lo = 0, hi = 0;
-        if (!g_env.read || (n && !clip(at, n, lo, hi))) return;
         for (size_t i = 0; i < g_open.size();) {
             Open& o = g_open[i];
             if (o.mod != mod || (n && (o.at >= hi || lo >= o.end()))) {
