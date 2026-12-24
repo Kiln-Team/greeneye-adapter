@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <charconv>
 #include <fstream>
+#ifdef _WIN32
+#include <share.h>
+#endif
 
 namespace kgreeneye {
 namespace fs = std::filesystem;
@@ -91,16 +94,28 @@ bool CrashGuard::skip(const std::string& id, const fs::path& dll, bool* changed)
     return false;
 }
 
-void CrashGuard::begin(const std::string& id, const fs::path& dll) const {
+void CrashGuard::begin(const std::string& id, const fs::path& dll) {
     Entry e;
-    if (dir_.empty() || !stamp(dll, &e)) return;
+    if (dir_.empty() || mark_ || !stamp(dll, &e)) return;
     e.id = one_line(id);
-    std::ofstream(dir_ / kMarkName, std::ios::binary | std::ios::trunc) << text(e);
+    const fs::path mark = dir_ / kMarkName;
+#ifdef _WIN32
+    mark_ = _wfsopen(mark.c_str(), L"wb", _SH_DENYRW);
+#else
+    mark_ = std::fopen(mark.c_str(), "wb");
+#endif
+    if (!mark_) return;
+    const std::string line = text(e);
+    std::fwrite(line.data(), 1, line.size(), mark_);
+    std::fflush(mark_);  // Windows has it now, whatever becomes of this process
 }
 
-void CrashGuard::end() const {
+void CrashGuard::end() {
+    if (!mark_) return;
+    std::fclose(mark_);
+    mark_ = nullptr;
     std::error_code ec;
-    if (!dir_.empty()) fs::remove(dir_ / kMarkName, ec);
+    fs::remove(dir_ / kMarkName, ec);
 }
 
 }  // namespace kgreeneye

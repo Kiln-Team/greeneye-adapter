@@ -104,6 +104,16 @@ int main(int argc, char** argv) {
         next.begin("gone", dir / "gone.dll");
         CHECK(!fs::exists(mark));
     }
+    {  // an end without a begin takes nothing away: the mark may be another process's
+        put(mark, "3\t4\tfind\n");
+        CrashGuard g;
+        g.end();
+        CHECK(fs::exists(mark));
+        CrashGuard h;
+        CHECK(h.init(dir) == "find");
+        h.end();
+        CHECK(!h.skip("find", b));  // another size: it has changed since
+    }
     {  // without init (no state folder) it does nothing
         CrashGuard g;
         g.begin("find", b);
