@@ -366,11 +366,19 @@ static void reporting(const char* knowledge_dir) {
         if ((at == base + 0x2101 || at == base + 0x2200) && n == 4) std::memcpy(out, site, 4);
         return true;
     };
-    env.live = [](uintptr_t, void*, size_t) { return false; };
-    env.state = [](uintptr_t at, size_t) {  // as live: nothing is known outside the exe
-        return at < base || at >= base + 0x100000 || at == base + 0x7000 ? -1 : at == base + 0x5000 ? 2 : 1;
+    env.live = [](uintptr_t at, void* out, size_t n) {  // what jumps away from there now
+        const uint64_t to = at == base + 0x5000 ? 0x7fee00005000 : at == base + 0x7000 ? 0x7fee00001234 : 0;
+        uint8_t jump[16] = {0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0};
+        std::memcpy(jump + 2, &to, 8);
+        std::memcpy(out, jump, n < sizeof jump ? n : sizeof jump);
+        return to != 0;
     };
-    env.module = [](uintptr_t at) { return at == 0x7fee00001234 ? std::string("othermod.dll") : std::string(); };
+    env.state = [](uintptr_t at, size_t) {  // as live: nothing is known outside the exe
+        return at < base || at >= base + 0x100000 ? -1 : at == base + 0x5000 || at == base + 0x7000 ? 2 : 1;
+    };
+    env.module = [](uintptr_t at) {
+        return std::string(at == 0x7fee00001234 ? "othermod.dll" : at == 0x7fee00005000 ? "Kiln-Core.dll" : "");
+    };
 
     const json knowledge = json::parse(R"([{"format":1,"id":"air-time","name":"Air Time","version":"1.0.3",
         "writes":[{"name":"velocity","side":"both"},{"name":"stamina","side":"both"},{"name":"mana","side":"both"},
@@ -394,7 +402,7 @@ static void reporting(const char* knowledge_dir) {
           "a wrapped function");
     check(by_route["hook chain"]["where"] == "at +0x5000" && !by_route["hook chain"].contains("function") &&
               by_route["hook chain"]["before"] == "changed" && by_route["hook chain"]["changedBy"] == "",
-          "a link on a place without a name, behind another hook");
+          "a link over another hook: Kiln's own jump does not say whose it was");
     check(by_route["other DLL"]["module"] == "XInput1_4.dll" && !by_route["other DLL"].contains("function") &&
               !by_route["other DLL"].contains("before"),
           "another DLL: no name, and nothing said about what was there");
@@ -403,8 +411,9 @@ static void reporting(const char* knowledge_dir) {
           "one call");
     check(by_route["own jump"]["before"] == "changed" && by_route["own jump"]["changedBy"] == "othermod.dll",
           "what had patched a place first");
-    check(by_route["refused"]["why"] == "the bytes there are not an instruction" && !by_route["refused"].contains("before"),
-          "a refused place");
+    check(by_route["refused"]["why"] == "the bytes there are not an instruction" &&
+              by_route["refused"]["changedBy"] == "othermod.dll",
+          "a refused place, and what sits there");
     check(mod["codeChanges"][0]["where"] == "in world.playerSystem" && mod["codeChanges"][0]["bytes"] == 4 &&
               mod["codeChanges"][0]["before"] == "game",
           "a code change");

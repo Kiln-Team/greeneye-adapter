@@ -8,6 +8,7 @@
 
 #include <greeneye/greeneye.h>
 
+#include "kiln/place.h"
 #include "kiln_api.h"
 
 // Greeneye's hooks at a function's start are links in kiln.hooks' chain (SetChain below, hot.cpp ChainHook). The host tests build
@@ -67,8 +68,10 @@ void StartWatcher();
 void PollFromKiln();
 
 // G5b: a hook site's jump the hook owner wrote for a mod (told after the stopped threads resumed, never while they are
-// stopped): plugin.cpp records it as the mod's raw entry in kiln.gate (greeneye:<mod>, KEEP: code is behaviour, D7).
-using NoteFn = void (*)(const std::string& mod_id, uintptr_t at, const uint8_t* before, const uint8_t* after, size_t n);
+// stopped): plugin.cpp records it as the mod's raw entry in kiln.gate (greeneye:<mod>, KEEP: code is behaviour, D7), with
+// `source` as its words ("greeneye: call of <function>", "greeneye: jump in <function>").
+using NoteFn = void (*)(const std::string& mod_id, uintptr_t at, const uint8_t* before, const uint8_t* after, size_t n,
+                        const char* source);
 void SetNote(NoteFn fn);
 
 void Stop(); // stop reload work; code and generated trampolines remain pinned for live mod threads
@@ -97,18 +100,18 @@ void SetRevoke(RevokeFn fn);
 using RetryFn = void (*)();
 void SetRetry(RetryFn fn);
 
-// How a hook at a function's start becomes a raw link in kiln.hooks' chain (plugin.cpp, over chain_place.h). `place`: a link of
-// mod `mod_id`'s owner (the loader's own safe point is the id ""), `fn` its entry; KILN_OK has written *original (the link's
-// continuation, before the link can be reached) and *link. Anything else says in *why (static text) why the hook keeps
-// Greeneye's own jump; KILN_ERR_REVOKED (the mod's owner was revoked) refuses the hook instead. `revoke` takes a link out
-// again (a start that did not finish). Either may be called from any thread that starts a generation, with no lock of the hook
-// owner held. Set before the first StartMod; null: every hook is Greeneye's own jump.
-using PlaceFn = KilnResult (*)(const std::string& mod_id, uintptr_t target, void* fn, void** original, KilnHandle* link,
-                               const char** why);
-using RevokeLinkFn = void (*)(KilnHandle link);
+// How a hook becomes one of Kiln's (plugin.cpp, over kiln/place.h). `place`: a hook of mod `mod_id`'s owner (the loader's
+// own safe point is the id "") on `spot`, `fn` its entry; KILN_OK has written *original (the continuation, before the hook
+// can be reached) and *out. Anything else says in out->why why the place keeps Greeneye's own patch; KILN_ERR_REVOKED (the
+// mod's owner was revoked) refuses it instead. `remove` takes one out again (a start that did not finish). Either may be
+// called from any thread that starts a generation, with no lock of the hook owner held. Set before the first StartMod;
+// null: every hook is Greeneye's own jump.
+using PlaceFn = KilnResult (*)(const std::string& mod_id, const kgreeneye::place::Spot& spot, void* fn, void** original,
+                               kgreeneye::place::Chained* out);
+using RemoveFn = void (*)(const kgreeneye::place::Chained& link);
 struct ChainFns {
     PlaceFn place;
-    RevokeLinkFn revoke;
+    RemoveFn remove;
 };
 void SetChain(const ChainFns* fns);
 

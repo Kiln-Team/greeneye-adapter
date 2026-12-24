@@ -81,6 +81,10 @@ bool is_games(uintptr_t at, const std::vector<uint8_t>& bytes, const Env& env) {
     return env.original && env.original(at, file.data(), file.size()) && file == bytes;
 }
 
+bool kilns_module(const std::string& name) {
+    return name.size() >= 4 && (name[0] | 32) == 'k' && (name[1] | 32) == 'i' && (name[2] | 32) == 'l' && (name[3] | 32) == 'n';
+}
+
 // "before": whether the game's own code was at this place before it, and if not, what had patched it.
 void before(json& row, const record::Place& p, const Env& env) {
     auto changed = [&](uintptr_t to) {
@@ -116,6 +120,9 @@ void before(json& row, const record::Place& p, const Env& env) {
     } else if (state == kForeign) {
         uint8_t code[16] = {};
         changed(env.live && env.live(p.at, code, sizeof code) ? jump_target(p.at, code, sizeof code, env) : 0);
+        // Where Kiln's own jump sits now, following it leads into Kiln, not to whatever else had written there.
+        if ((p.route == Route::Wrap || p.route == Route::Link) && kilns_module(row["changedBy"].get<std::string>()))
+            row["changedBy"] = "";
     }
 }
 

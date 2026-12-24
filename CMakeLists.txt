@@ -15,7 +15,11 @@ kiln_plugin(greeneye-adapter
     src/record.cpp
     src/host/crash_guard.cpp
     src/host/hot.cpp
+    src/kiln/callgraph.cpp
+    src/kiln/module_start.cpp
     src/kiln/names.cpp
+    src/kiln/place.cpp
+    src/kiln/same_code.cpp
     NATIVE_JSON "${CMAKE_CURRENT_SOURCE_DIR}/native.json")
 target_include_directories(greeneye-adapter PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -55,3 +59,8 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/gen/knowledge_data.h.new"
     "// Made by CMake from knowledge/*.json.\ninline constexpr unsigned char kKnowledge[] = {${_bytes}0x5d};\n")
 configure_file("${CMAKE_CURRENT_BINARY_DIR}/gen/knowledge_data.h.new" "${CMAKE_CURRENT_BINARY_DIR}/gen/knowledge_data.h" COPYONLY)
 target_include_directories(greeneye-adapter PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen")
+
+option(GREENEYE_TESTS "Build the Windows tests (tests/hooks.sh)" OFF)
+if(GREENEYE_TESTS)
+    include(tests/hooks.cmake)
+endif()
