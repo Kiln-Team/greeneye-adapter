@@ -19,5 +19,11 @@ target_include_directories(greeneye-adapter PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/sdk/include")  # nlohmann/json.hpp
 
 # Development only, until Kiln has "hosts" (R1): takes Greeneye Loader's claim in phase early, so that kiln-greeneye leaves
-# the mods to the adapter.
-kiln_plugin(greeneye-adapter-claim dev/claim/claim.cpp NATIVE_JSON "${CMAKE_CURRENT_SOURCE_DIR}/dev/claim/native.json")
+# the mods to the adapter. Built by hand: kiln_plugin() makes one mod per project (its "deploy" target).
+add_library(greeneye-adapter-claim SHARED dev/claim/claim.cpp)
+target_include_directories(greeneye-adapter-claim PRIVATE "${KILN_INCLUDE_DIR}")
+target_compile_features(greeneye-adapter-claim PRIVATE cxx_std_20)
+target_compile_definitions(greeneye-adapter-claim PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+set_target_properties(greeneye-adapter-claim PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/mod/greeneye-adapter-claim")
+configure_file(dev/claim/native.json "${CMAKE_BINARY_DIR}/mod/greeneye-adapter-claim/native.json" COPYONLY)
