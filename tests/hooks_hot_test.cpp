@@ -82,6 +82,9 @@ game\k:
     GAME 24
     GAME 25
     GAME 26
+    GAME 27
+    GAME 28
+    GAME 29
     .p2align 4
     .globl game_stub
     .def game_stub
@@ -137,6 +140,7 @@ game_ui_loop:
 #define DECL(K) extern "C" uint64_t game##K(uint64_t, uint64_t);
 DECL(1) DECL(2) DECL(3) DECL(4) DECL(5) DECL(6) DECL(7) DECL(8) DECL(9) DECL(10) DECL(11) DECL(12) DECL(13) DECL(14)
 DECL(15) DECL(16) DECL(17) DECL(18) DECL(19) DECL(20) DECL(21) DECL(22) DECL(23) DECL(24) DECL(25) DECL(26)
+DECL(27) DECL(28) DECL(29)
 extern "C" void game_stub();
 extern "C" void game_ui_loop(void*);
 // Call sites. Nothing else may name a game function by address: the tests take each one from its call (callee()).
@@ -144,7 +148,7 @@ extern "C" void game_ui_loop(void*);
     __declspec(noinline) uint64_t site##N(uint64_t a, uint64_t b) { return game##K(a, b) + 1; }
 SITE(1, 1) SITE(2, 2) SITE(3, 3) SITE(4, 4) SITE(5, 5) SITE(6, 6) SITE(7, 7) SITE(8, 8) SITE(9, 9) SITE(10, 10)
 SITE(11, 11) SITE(12, 12) SITE(13, 13) SITE(14, 14) SITE(15, 15) SITE(16, 16) SITE(17, 17) SITE(18, 18) SITE(19, 19)
-SITE(20, 20) SITE(21, 21) SITE(22, 22) SITE(23, 23) SITE(24, 24) SITE(25, 25) SITE(26, 26)
+SITE(20, 20) SITE(21, 21) SITE(22, 22) SITE(23, 23) SITE(24, 24) SITE(25, 25) SITE(26, 26) SITE(27, 27) SITE(28, 28) SITE(29, 29)
 SITE(30, 10)  // a second caller of game10
 __declspec(noinline) uint64_t site_stub(uint64_t a, uint64_t b) {
     return reinterpret_cast<uint64_t (*)(uint64_t, uint64_t)>(&game_stub)(a, b) + 1;
@@ -155,7 +159,7 @@ uint64_t (*volatile g_pointer)(uint64_t, uint64_t) = &game11;  // game11's addre
 using Fn = uint64_t (*)(uint64_t, uint64_t);
 const Fn g_sites[] = {nullptr, &site1, &site2, &site3, &site4, &site5, &site6, &site7, &site8, &site9, &site10, &site11,
                       &site12, &site13, &site14, &site15, &site16, &site17, &site18, &site19, &site20, &site21, &site22,
-                      &site23, &site24, &site25, &site26};
+                      &site23, &site24, &site25, &site26, &site27, &site28, &site29};
 uint64_t want(int k, uint64_t a = 2, uint64_t b = 3) { return ((a * 7 + b + k) ^ 0x5A5Aull) + k; }
 
 // The call in site function `site` and where it goes, read from the code at run time.
@@ -686,6 +690,89 @@ void ui_loop() {
           "recorded with no mod's name", rows(""));
 }
 
+// A detour without a lease, so that reaching it shows.
+int g_bare_calls = 0;
+Fn g_bare_orig[2];
+template <int K>
+uint64_t bare(uint64_t a, uint64_t b) {
+    ++g_bare_calls;
+    return g_bare_orig[K](a, b);
+}
+
+DWORD WINAPI hook_from_elsewhere(void* host) {
+    auto* h = static_cast<const GreeneyeHost*>(host);
+    return h->hook(callee(29), reinterpret_cast<void*>(&bare<0>), 16, nullptr, 0) == nullptr ? 0 : 1;
+}
+
+// What a mod sees of its own start (from Kiln's Greeneye test mod): nothing takes effect before it returns.
+void while_starting() {
+    std::puts("== while a mod starts");
+    static int reached;
+    static bool lease, kept, elsewhere;
+    gh::Mod m("starting");
+    check(m.start([](const GreeneyeHost* h) {
+              g_bare_orig[0] = reinterpret_cast<Fn>(h->hook(callee(27), reinterpret_cast<void*>(&bare<0>), 16, nullptr, 0));
+              g_bare_orig[1] = reinterpret_cast<Fn>(h->redirectCall(site_call(28), reinterpret_cast<void*>(&bare<1>)));
+              g_bare_calls = 0;
+              g_sites[27](2, 3);
+              g_sites[28](2, 3);
+              reached = g_bare_calls;
+              lease = h->enter(h->token);
+              h->leave();
+              void* block = h->keep("starting", 16);
+              kept = block && h->keep("starting", 64) == block;
+              DWORD code = 1;
+              if (HANDLE thread = CreateThread(nullptr, 0, &hook_from_elsewhere, const_cast<GreeneyeHost*>(h), 0, nullptr)) {
+                  WaitForSingleObject(thread, 5000);
+                  GetExitCodeThread(thread, &code);
+                  CloseHandle(thread);
+              }
+              elsewhere = code == 0;
+              return g_bare_orig[0] && g_bare_orig[1];
+          }),
+          "a mod hooks and redirects");
+    check(reached == 0, "neither detour is reached while the mod starts", std::to_string(reached));
+    g_bare_calls = 0;
+    check(g_sites[27](2, 3) == want(27) + 1 && g_sites[28](2, 3) == want(28) + 1 && g_bare_calls == 2,
+          "both are once it has started", std::to_string(g_bare_calls));
+    check(!lease, "no lease while starting");
+    check(kept, "keep gives the same block again");
+    check(elsewhere && labels(callee(29)).empty() && places("starting").size() == 2,
+          "a hook from another thread is refused and leaves nothing", rows("starting"));
+
+    gh::Mod shorter("short");
+    check(!shorter.start([](const GreeneyeHost* h) {
+              return h->hook(callee(29), reinterpret_cast<void*>(&bare<0>), 5, nullptr, 0) != nullptr;
+          }),
+          "a five byte hook");
+    check(row("short", Route::Refused, callee(29), callee(29), "invalid hook"), "recorded as refused", rows("short"));
+}
+
+bool g_fault_expected = false;  // report_crash says nothing about it
+
+// The one writer of jumps into code (jumppatch), as Kiln's Greeneye test mod checked it.
+void writing() {
+    std::puts("== writing into code");
+    auto* pages = static_cast<uint8_t*>(VirtualAlloc(nullptr, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    DWORD old = 0;
+    VirtualProtect(pages + 4096, 4096, PAGE_READONLY, &old);
+    const uint8_t bytes[4] = {1, 2, 3, 4};
+    const bool wrote = jumppatch::Write(pages + 4094, bytes, 4);
+    MEMORY_BASIC_INFORMATION a{}, b{};
+    VirtualQuery(pages, &a, sizeof a);
+    VirtualQuery(pages + 4096, &b, sizeof b);
+    check(wrote && !std::memcmp(pages + 4094, bytes, 4) && a.Protect == PAGE_READWRITE && b.Protect == PAGE_READONLY,
+          "a write across two pages keeps each page's protection");
+    g_fault_expected = true;
+    check(!jumppatch::Write(pages + 4096, reinterpret_cast<void*>(1), 4), "a write that faults is contained");
+    g_fault_expected = false;
+    VirtualQuery(pages + 4096, &b, sizeof b);
+    check(b.Protect == PAGE_READONLY, "and puts the protection back");
+    check(!jumppatch::Write(reinterpret_cast<void*>(UINTPTR_MAX - 1), bytes, 4), "a range past the end of memory is refused");
+    VirtualFree(pages, 0, MEM_RELEASE);
+    check(!jumppatch::AllocNear(pages, SIZE_MAX), "an impossible allocation near a place is refused");
+}
+
 // A full registry: Greeneye's own jump, unless Kiln already hooks the function.
 void reserve() {
     std::puts("== Kiln's own slots");
@@ -704,7 +791,7 @@ void reserve() {
 // Where a crash happened, for hooks.sh to name.
 LONG WINAPI report_crash(EXCEPTION_POINTERS* e) {
     static bool once = false;
-    if (once || e->ExceptionRecord->ExceptionCode == 0x40010006) return EXCEPTION_CONTINUE_SEARCH;
+    if (once || g_fault_expected || e->ExceptionRecord->ExceptionCode == 0x40010006) return EXCEPTION_CONTINUE_SEARCH;
     once = true;
     std::printf("crash %08lx at %p rsp %p rax %p rcx %p\n", e->ExceptionRecord->ExceptionCode,
                 e->ExceptionRecord->ExceptionAddress, reinterpret_cast<void*>(e->ContextRecord->Rsp),
@@ -747,7 +834,8 @@ int main() {
                 {"players.buttonHeld", reinterpret_cast<uintptr_t>(callee(20)), kHookable},
                 {"ui.wrapped", reinterpret_cast<uintptr_t>(callee(22)), kHookable},
                 {"players.equipmentVisibility", reinterpret_cast<uintptr_t>(callee(24)), kHookable},
-                {"ui.reserve", reinterpret_cast<uintptr_t>(callee(26)), 0}};
+                {"ui.reserve", reinterpret_cast<uintptr_t>(callee(26)), 0},
+                {"ui.starting", reinterpret_cast<uintptr_t>(callee(27)), kHookable}};
     names::table().read(&g_gf);
     g_placer.use({&g_hooks, &g_gf, kgreeneye::wrap::find(&g_gf), &names::table()});
 
@@ -765,6 +853,8 @@ int main() {
     declined();
     prologues();
     ui_loop();
+    while_starting();
+    writing();
     reserve();
     check(g_pointer != nullptr, "game11's pointer stays");
     std::printf("hooks_hot_test: %d passed, %d failed\n", g_pass, g_fail);
