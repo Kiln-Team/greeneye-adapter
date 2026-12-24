@@ -1,0 +1,512 @@
+{
+ "format": 1,
+ "id": "air-time",
+ "name": "Air Time",
+ "version": "1.0.3",
+ "side": "client",
+ "writes": [
+  {
+   "name": "stamina",
+   "side": "both"
+  },
+  {
+   "name": "mana",
+   "side": "both"
+  },
+  {
+   "name": "jump state",
+   "side": "both"
+  },
+  {
+   "name": "velocity",
+   "side": "both"
+  },
+  {
+   "name": "steering",
+   "side": "client"
+  }
+ ],
+ "features": [
+  {
+   "what": "Finds the places in the game it works on and checks them after a game update",
+   "side": "both",
+   "kinds": {
+    "lookup": 4
+   }
+  },
+  {
+   "what": "Settings, keys and an on/off switch in the mod's file and in Kiln",
+   "side": "both",
+   "kinds": {
+    "key": 1,
+    "kiln": 1,
+    "setting": 4,
+    "ui": 1
+   }
+  },
+  {
+   "what": "A shockwave knocks enemies back when you land like a hero",
+   "side": "both",
+   "unnamed": 1,
+   "kinds": {
+    "call": 1
+   },
+   "own": "the mod's companion plays the effect and the explosion through Kiln's own service"
+  },
+  {
+   "what": "Jump again in the air, call an updraft twice and skip the roll after a braced landing",
+   "side": "both",
+   "functions": [
+    {
+     "id": "abilities.abilityTest",
+     "how": "one call redirected"
+    },
+    {
+     "id": "abilities.startSequence",
+     "how": "one call redirected"
+    },
+    {
+     "id": "abilities.triggerSequence",
+     "how": "one call redirected"
+    },
+    {
+     "id": "players.jumpStep",
+     "how": "one call redirected"
+    },
+    {
+     "id": "skills.isUnlocked",
+     "how": "one call redirected"
+    }
+   ],
+   "unnamed": 1,
+   "kinds": {
+    "redirect": 6
+   }
+  },
+  {
+   "what": "Stamina and mana never run out while gliding or air jumping",
+   "side": "both",
+   "fields": [
+    {
+     "ref": "playerState.attributes.stamina",
+     "how": "writes in place"
+    },
+    {
+     "ref": "playerState.attributes.mana",
+     "how": "writes in place"
+    }
+   ],
+   "kinds": {
+    "state-write": 1
+   },
+   "writes": [
+    "stamina",
+    "mana"
+   ]
+  },
+  {
+   "what": "The next flight starts with all your air jumps and updrafts again",
+   "side": "both",
+   "kinds": {
+    "state-write": 1
+   },
+   "writes": [
+    "jump state"
+   ],
+   "own": "Kiln has no field for the jump counter and the updraft flag"
+  },
+  {
+   "what": "A longer countdown above the world border and one look at every player per tick",
+   "side": "both",
+   "functions": [
+    {
+     "id": "players.outsideZoneTick",
+     "how": "one call redirected"
+    },
+    {
+     "id": "world.iterNext",
+     "how": "one call redirected"
+    },
+    {
+     "id": "world.playerSystem",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "redirect": 2
+   }
+  },
+  {
+   "what": "Dive, steer tighter, glide slower, boost, loop and hover, with the speed reaching your character",
+   "side": "both",
+   "functions": [
+    {
+     "id": "combat.actorStateTest",
+     "how": "one call redirected"
+    },
+    {
+     "id": "content.itemRegistryFind",
+     "how": "one call redirected"
+    },
+    {
+     "id": "creatureFlight.flyingStep",
+     "how": "one call redirected"
+    },
+    {
+     "id": "players.terminalFallSpeed",
+     "how": "one call redirected"
+    },
+    {
+     "id": "rules.glideStep",
+     "how": "one call redirected"
+    },
+    {
+     "id": "world.iterNext",
+     "how": "one call redirected"
+    },
+    {
+     "id": "combat.addToAttribute",
+     "how": "used"
+    },
+    {
+     "id": "creatureFlight.writeVelocity",
+     "how": "used"
+    },
+    {
+     "id": "players.buttonHeld",
+     "how": "used"
+    },
+    {
+     "id": "players.gravity",
+     "how": "used"
+    },
+    {
+     "id": "players.motion",
+     "how": "used"
+    },
+    {
+     "id": "players.writeAttributes",
+     "how": "used"
+    },
+    {
+     "id": "players.writeMotion",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "redirect": 6,
+    "state-write": 1
+   },
+   "writes": [
+    "velocity"
+   ],
+   "own": "Kiln has no field for a character's flight speed"
+  },
+  {
+   "what": "No fall damage",
+   "side": "both",
+   "functions": [
+    {
+     "id": "world.iterNext",
+     "how": "one call redirected"
+    },
+    {
+     "id": "players.fallDamage",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "redirect": 1
+   }
+  },
+  {
+   "what": "The camera, the glider wing, your body and your gear move along with the tricks",
+   "side": "both",
+   "functions": [
+    {
+     "id": "camera.transform",
+     "how": "one call redirected"
+    },
+    {
+     "id": "players.equipmentVisibility",
+     "how": "one call redirected"
+    },
+    {
+     "id": "render.skeletonSubmit",
+     "how": "one call redirected"
+    }
+   ],
+   "unnamed": 1,
+   "kinds": {
+    "redirect": 4
+   }
+  },
+  {
+   "what": "Knows where you are and when you land",
+   "side": "client",
+   "fields": [
+    {
+     "ref": "localPlayer.entity",
+     "how": "reads"
+    }
+   ],
+   "kinds": {
+    "state-read": 1
+   }
+  },
+  {
+   "what": "Fast travel while gliding, hanging still in the air while the spell plays",
+   "side": "both",
+   "functions": [
+    {
+     "id": "combat.actorStateTest",
+     "how": "one call redirected"
+    },
+    {
+     "id": "players.travelRefusal",
+     "how": "one call redirected"
+    }
+   ],
+   "kinds": {
+    "redirect": 2,
+    "state-write": 1
+   },
+   "writes": [
+    "velocity"
+   ]
+  },
+  {
+   "what": "Aim a dive at the ground, a building or an object and let it fly you there",
+   "side": "client",
+   "functions": [
+    {
+     "id": "queries.voxelRay",
+     "how": "called"
+    },
+    {
+     "id": "vfx.fxUpdate",
+     "how": "one call redirected"
+    },
+    {
+     "id": "world.physicsRay",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 2,
+    "redirect": 1,
+    "state-write": 1
+   },
+   "writes": [
+    "steering"
+   ],
+   "own": "Kiln has no field for the player's steering input"
+  },
+  {
+   "what": "Mining cursor and spray effects from the game, and the glide hotbar hidden",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.playStateUi",
+     "how": "hooked"
+    },
+    {
+     "id": "vfx.fxLookup",
+     "how": "called"
+    },
+    {
+     "id": "vfx.fxPlay",
+     "how": "called"
+    },
+    {
+     "id": "vfx.destroyInstance",
+     "how": "used"
+    },
+    {
+     "id": "vfx.fxMove",
+     "how": "used"
+    },
+    {
+     "id": "vfx.setSettings",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 2,
+    "hook": 1
+   }
+  },
+  {
+   "what": "A settings panel in the game's look, with key hints, previews and the controller",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.hintRow",
+     "how": "one call redirected"
+    },
+    {
+     "id": "ui.bindingRow",
+     "how": "used"
+    },
+    {
+     "id": "ui.button",
+     "how": "used"
+    },
+    {
+     "id": "ui.createDynamicTexture",
+     "how": "used"
+    },
+    {
+     "id": "ui.fancyBox",
+     "how": "used"
+    },
+    {
+     "id": "ui.fillWidget",
+     "how": "used"
+    },
+    {
+     "id": "ui.hintDivider",
+     "how": "used"
+    },
+    {
+     "id": "ui.hintStyleInit",
+     "how": "used"
+    },
+    {
+     "id": "ui.image",
+     "how": "used"
+    },
+    {
+     "id": "ui.locaText",
+     "how": "used"
+    },
+    {
+     "id": "ui.nineSlice",
+     "how": "used"
+    },
+    {
+     "id": "ui.slider",
+     "how": "used"
+    }
+   ],
+   "fields": [
+    {
+     "ref": "localUi.detailsOpen",
+     "how": "reads"
+    }
+   ],
+   "kinds": {
+    "gpu": 1,
+    "pad": 1,
+    "redirect": 1,
+    "state-read": 1,
+    "ui": 2,
+    "window": 1
+   },
+   "draws": true
+  },
+  {
+   "what": "Your hero shouts and the air roars",
+   "side": "client",
+   "kinds": {
+    "sound": 1
+   }
+  },
+  {
+   "what": "Tells the map mod you are gliding and keeps the flight through a reload",
+   "side": "both",
+   "kinds": {
+    "thread": 1,
+    "window": 1
+   }
+  },
+  {
+   "what": "Runs under the loader, with hot reload, its own log and state kept across reloads",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 8,
+    "setting": 2,
+    "thread": 3
+   }
+  },
+  {
+   "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
+   "side": "both",
+   "shared": true,
+   "unnamed": 2,
+   "kinds": {
+    "hook": 1,
+    "lookup": 2,
+    "redirect": 1
+   }
+  },
+  {
+   "what": "Keys and controller buttons you can rebind, hidden from the game while the mod uses them",
+   "side": "client",
+   "shared": true,
+   "unnamed": 1,
+   "kinds": {
+    "hook": 1,
+    "key": 2,
+    "pad": 1,
+    "setting": 1,
+    "thread": 1
+   }
+  },
+  {
+   "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
+   "side": "both",
+   "shared": true,
+   "unnamed": 1,
+   "kinds": {
+    "call": 1,
+    "key": 2,
+    "kiln": 3,
+    "save": 2,
+    "setting": 2,
+    "ui": 2
+   }
+  },
+  {
+   "what": "Finds what it needs in the running game build and switches off what an update broke",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 1,
+    "lookup": 5
+   }
+  },
+  {
+   "what": "Its panel looks like the game's Settings screen",
+   "side": "client",
+   "shared": true,
+   "kinds": {
+    "lookup": 1,
+    "state-write": 1,
+    "ui": 1
+   },
+   "draws": true
+  },
+  {
+   "what": "Follows the keys and buttons you set in the game",
+   "side": "client",
+   "shared": true,
+   "kinds": {
+    "state-read": 3
+   }
+  },
+  {
+   "what": "Button tips drawn like the game's own",
+   "side": "client",
+   "shared": true,
+   "kinds": {
+    "lookup": 1,
+    "state-read": 1,
+    "state-write": 1,
+    "ui": 2
+   },
+   "draws": true
+  }
+ ]
+}

@@ -1,0 +1,304 @@
+{
+ "format": 1,
+ "id": "hollow-halls-progression",
+ "name": "Hollow Halls Progression",
+ "version": "1.0.11",
+ "side": "both",
+ "writes": [
+  {
+   "name": "the text chat switch",
+   "side": "both"
+  },
+  {
+   "name": "the teleport target",
+   "side": "server"
+  }
+ ],
+ "features": [
+  {
+   "what": "Starts on the game and on a server, once, and can reload while the game runs",
+   "side": "both",
+   "kinds": {
+    "kiln": 1,
+    "lookup": 2
+   }
+  },
+  {
+   "what": "Settings and an on/off switch in the mod's file and in Kiln",
+   "side": "both",
+   "kinds": {
+    "kiln": 1,
+    "setting": 1
+   }
+  },
+  {
+   "what": "Travel to a Return Beacon you reached, from the world map",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.mapMarkerMenu",
+     "how": "one call redirected"
+    },
+    {
+     "id": "ui.menuButton",
+     "how": "one call redirected"
+    },
+    {
+     "id": "ui.menuEntryMake",
+     "how": "called"
+    },
+    {
+     "id": "ui.menuWindow",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "redirect": 2,
+    "state-read": 1
+   }
+  },
+  {
+   "what": "A loading screen and notices in the game's look, with a picture of the hall, in your language",
+   "side": "client",
+   "functions": [
+    {
+     "id": "skills.uiLayerBegin",
+     "how": "called"
+    },
+    {
+     "id": "skills.uiLayerEnd",
+     "how": "called"
+    },
+    {
+     "id": "ui.childFrame",
+     "how": "called"
+    },
+    {
+     "id": "ui.commandLoop",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.createDynamicTexture",
+     "how": "called"
+    },
+    {
+     "id": "ui.drawImageRef",
+     "how": "called"
+    },
+    {
+     "id": "ui.drawImageSubUv",
+     "how": "called"
+    },
+    {
+     "id": "ui.fillWidget",
+     "how": "called"
+    },
+    {
+     "id": "ui.frameEnd",
+     "how": "called"
+    },
+    {
+     "id": "ui.frameSetSize",
+     "how": "called"
+    },
+    {
+     "id": "ui.locaText",
+     "how": "called"
+    },
+    {
+     "id": "ui.nativeTextDraw",
+     "how": "called"
+    },
+    {
+     "id": "ui.nativeTextLine",
+     "how": "called"
+    },
+    {
+     "id": "ui.playStateUi",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.uiScopeClose",
+     "how": "called"
+    },
+    {
+     "id": "ui.uiScopeOpen",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 8,
+    "hook": 2,
+    "state-read": 3,
+    "thread": 1
+   }
+  },
+  {
+   "what": "Asks the host and travels over hidden chat lines, also with text chat off",
+   "side": "both",
+   "functions": [
+    {
+     "id": "chat.chatLogAdd",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.dispatchCommand",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 2,
+    "hook": 1,
+    "net": 2,
+    "state-write": 1
+   },
+   "writes": [
+    "the text chat switch"
+   ],
+   "own": "Kiln cannot send a hidden chat line for a mod"
+  },
+  {
+   "what": "The host records reached beacons and finished halls per account",
+   "side": "server",
+   "functions": [
+    {
+     "id": "net.serverReceive",
+     "how": "hooked"
+    },
+    {
+     "id": "world.currentEntityId",
+     "how": "called"
+    },
+    {
+     "id": "world.playerSystem",
+     "how": "one call redirected"
+    },
+    {
+     "id": "world.readOther",
+     "how": "called"
+    },
+    {
+     "id": "world.entityComponent",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 2,
+    "hook": 1,
+    "redirect": 1,
+    "state-read": 4
+   }
+  },
+  {
+   "what": "Moves you there with the game's own teleport once the ground has loaded",
+   "side": "server",
+   "functions": [
+    {
+     "id": "queries.voxelRay",
+     "how": "called"
+    },
+    {
+     "id": "world.guardedTeleportUpdate",
+     "how": "one call redirected"
+    },
+    {
+     "id": "world.markWritten",
+     "how": "called"
+    },
+    {
+     "id": "world.notifyTeleport",
+     "how": "called"
+    },
+    {
+     "id": "world.queuePush",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 4,
+    "redirect": 1,
+    "state-read": 1,
+    "state-write": 1
+   },
+   "writes": [
+    "the teleport target"
+   ],
+   "own": "Kiln's teleport moves a player at once; this waits for the ground"
+  },
+  {
+   "what": "A warning before the game's hit pool fills up",
+   "side": "client",
+   "kinds": {
+    "setting": 1
+   }
+  },
+  {
+   "what": "Developer tools in test builds",
+   "side": "server",
+   "unnamed": 1,
+   "kinds": {
+    "redirect": 1
+   }
+  },
+  {
+   "what": "Runs under the loader, with hot reload, its own log and state kept across reloads",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 8,
+    "setting": 2,
+    "thread": 3
+   }
+  },
+  {
+   "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
+   "side": "both",
+   "shared": true,
+   "unnamed": 2,
+   "kinds": {
+    "hook": 1,
+    "lookup": 2,
+    "redirect": 1
+   }
+  },
+  {
+   "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
+   "side": "both",
+   "shared": true,
+   "unnamed": 1,
+   "kinds": {
+    "call": 1,
+    "key": 2,
+    "kiln": 3,
+    "save": 2,
+    "setting": 2,
+    "ui": 2
+   }
+  },
+  {
+   "what": "Finds what it needs in the running game build and switches off what an update broke",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 1,
+    "lookup": 5
+   }
+  },
+  {
+   "what": "Makes the game do what its menus would (send chat, move items, open screens)",
+   "side": "client",
+   "shared": true,
+   "functions": [
+    {
+     "id": "ui.dispatchCommand",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "lookup": 2
+   }
+  }
+ ]
+}

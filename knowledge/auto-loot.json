@@ -1,0 +1,396 @@
+{
+ "format": 1,
+ "id": "auto-loot",
+ "name": "Greeneye's Autoloot",
+ "version": "1.3.0",
+ "side": "both",
+ "writes": [
+  {
+   "name": "loot lists",
+   "side": "both"
+  },
+  {
+   "name": "salvage requests",
+   "side": "both"
+  },
+  {
+   "name": "typing state",
+   "side": "client"
+  },
+  {
+   "name": "key hints",
+   "side": "client"
+  },
+  {
+   "name": "mouse speed",
+   "side": "client"
+  }
+ ],
+ "features": [
+  {
+   "what": "Finds the places, fields and tables in the game it needs",
+   "side": "both",
+   "kinds": {
+    "lookup": 3
+   }
+  },
+  {
+   "what": "Loots corpses, chests, plants and objects around you by itself",
+   "side": "both",
+   "functions": [
+    {
+     "id": "gameplay.emitEvent",
+     "how": "called"
+    },
+    {
+     "id": "items.areaLootSystem",
+     "how": "hooked"
+    },
+    {
+     "id": "world.currentEntityId",
+     "how": "called"
+    },
+    {
+     "id": "world.knowledgeOps",
+     "how": "called"
+    },
+    {
+     "id": "world.spatialQuery",
+     "how": "called"
+    },
+    {
+     "id": "items.lootAction",
+     "how": "used"
+    },
+    {
+     "id": "world.entityComponent",
+     "how": "used"
+    },
+    {
+     "id": "world.entityRecord",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 4,
+    "hook": 1,
+    "state-read": 2,
+    "state-write": 1
+   },
+   "writes": [
+    "loot lists"
+   ],
+   "own": "what a chest or corpse hands out is filtered before the game gives it"
+  },
+  {
+   "what": "Reaches further and picks items up at once",
+   "side": "both",
+   "unnamed": 3,
+   "kinds": {
+    "patch": 3
+   },
+   "own": "the game has no setting for reach or instant pickup"
+  },
+  {
+   "what": "Leaves what you don't want on the ground or in the corpse",
+   "side": "both",
+   "functions": [
+    {
+     "id": "world.spatialQuery",
+     "how": "one call redirected"
+    }
+   ],
+   "unnamed": 1,
+   "kinds": {
+    "redirect": 2
+   }
+  },
+  {
+   "what": "Salvages looted gear by itself",
+   "side": "both",
+   "unnamed": 1,
+   "kinds": {
+    "hook": 1,
+    "state-write": 1
+   },
+   "writes": [
+    "salvage requests"
+   ],
+   "own": "Kiln has no call that asks the game to salvage for a player"
+  },
+  {
+   "what": "Works on other people's servers: commands, answers and per-player lists over chat",
+   "side": "both",
+   "functions": [
+    {
+     "id": "chat.chatLogAdd",
+     "how": "called"
+    },
+    {
+     "id": "chat.chatLogAdd",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.dispatchCommand",
+     "how": "called"
+    }
+   ],
+   "unnamed": 1,
+   "kinds": {
+    "call": 2,
+    "hook": 3
+   }
+  },
+  {
+   "what": "Knows every item's name, category, rarity and level",
+   "side": "both",
+   "functions": [
+    {
+     "id": "content.itemRegistryFind",
+     "how": "hooked"
+    }
+   ],
+   "kinds": {
+    "hook": 1,
+    "state-read": 1
+   }
+  },
+  {
+   "what": "A window in the game's look (Shift+L) with news of what was salvaged or left",
+   "side": "client",
+   "functions": [
+    {
+     "id": "chat.textInputState",
+     "how": "one call redirected"
+    },
+    {
+     "id": "ui.commandLoop",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.dispatchCommand",
+     "how": "called"
+    },
+    {
+     "id": "ui.playStateUi",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.bindingRow",
+     "how": "used"
+    },
+    {
+     "id": "ui.button",
+     "how": "used"
+    },
+    {
+     "id": "ui.closeKeyboard",
+     "how": "used"
+    },
+    {
+     "id": "ui.dialogInit",
+     "how": "used"
+    },
+    {
+     "id": "ui.fancyBox",
+     "how": "used"
+    },
+    {
+     "id": "ui.fillWidget",
+     "how": "used"
+    },
+    {
+     "id": "ui.hintStyleInit",
+     "how": "used"
+    },
+    {
+     "id": "ui.image",
+     "how": "used"
+    },
+    {
+     "id": "ui.imageAspect",
+     "how": "used"
+    },
+    {
+     "id": "ui.itemIcon",
+     "how": "used"
+    },
+    {
+     "id": "ui.locaText",
+     "how": "used"
+    },
+    {
+     "id": "ui.nineSlice",
+     "how": "used"
+    },
+    {
+     "id": "ui.projectToScreen",
+     "how": "used"
+    },
+    {
+     "id": "ui.slider",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "hook": 2,
+    "key": 1,
+    "pad": 1,
+    "redirect": 1,
+    "state-read": 1,
+    "state-write": 2,
+    "ui": 1,
+    "window": 1
+   },
+   "draws": true,
+   "writes": [
+    "typing state",
+    "key hints"
+   ]
+  },
+  {
+   "what": "The mouse does not turn the camera while the window is open",
+   "side": "client",
+   "kinds": {
+    "state-write": 1
+   },
+   "writes": [
+    "mouse speed"
+   ],
+   "own": "Kiln has no field for the mouse speed"
+  },
+  {
+   "what": "A ring shows the pickup radius on the ground",
+   "side": "client",
+   "functions": [
+    {
+     "id": "queries.voxelRay",
+     "how": "called"
+    },
+    {
+     "id": "vfx.createInstance",
+     "how": "called"
+    },
+    {
+     "id": "vfx.destroyInstance",
+     "how": "used"
+    },
+    {
+     "id": "vfx.setSettings",
+     "how": "used"
+    },
+    {
+     "id": "world.physicsRay",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 2
+   }
+  },
+  {
+   "what": "Settings, lists and keys in the mod's file and in Kiln",
+   "side": "both",
+   "unnamed": 1,
+   "kinds": {
+    "call": 1,
+    "key": 1,
+    "kiln": 1,
+    "setting": 2,
+    "ui": 1
+   }
+  },
+  {
+   "what": "Hot reload keeps the changed numbers and hooks straight",
+   "side": "both",
+   "kinds": {
+    "thread": 1
+   }
+  },
+  {
+   "what": "Runs under the loader, with hot reload, its own log and state kept across reloads",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 8,
+    "setting": 2,
+    "thread": 3
+   }
+  },
+  {
+   "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
+   "side": "both",
+   "shared": true,
+   "unnamed": 2,
+   "kinds": {
+    "hook": 1,
+    "lookup": 2,
+    "redirect": 1
+   }
+  },
+  {
+   "what": "Keys and controller buttons you can rebind, hidden from the game while the mod uses them",
+   "side": "client",
+   "shared": true,
+   "unnamed": 1,
+   "kinds": {
+    "hook": 1,
+    "key": 2,
+    "pad": 1,
+    "setting": 1,
+    "thread": 1
+   }
+  },
+  {
+   "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
+   "side": "both",
+   "shared": true,
+   "unnamed": 1,
+   "kinds": {
+    "call": 1,
+    "key": 2,
+    "kiln": 3,
+    "save": 2,
+    "setting": 2,
+    "ui": 2
+   }
+  },
+  {
+   "what": "Finds what it needs in the running game build and switches off what an update broke",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 1,
+    "lookup": 5
+   }
+  },
+  {
+   "what": "Makes the game do what its menus would (send chat, move items, open screens)",
+   "side": "client",
+   "shared": true,
+   "functions": [
+    {
+     "id": "ui.dispatchCommand",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "lookup": 2
+   }
+  },
+  {
+   "what": "Button tips drawn like the game's own",
+   "side": "client",
+   "shared": true,
+   "kinds": {
+    "lookup": 1,
+    "state-read": 1,
+    "state-write": 1,
+    "ui": 2
+   },
+   "draws": true
+  }
+ ]
+}

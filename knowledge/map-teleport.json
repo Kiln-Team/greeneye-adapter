@@ -1,0 +1,395 @@
+{
+ "format": 1,
+ "id": "map-teleport",
+ "name": "Embervale Teleport",
+ "version": "1.1.18",
+ "side": "both",
+ "writes": [
+  {
+   "name": "the map's hold",
+   "side": "client"
+  },
+  {
+   "name": "the text chat switch",
+   "side": "both"
+  },
+  {
+   "name": "the teleport cast",
+   "side": "both"
+  },
+  {
+   "name": "the teleport target",
+   "side": "both"
+  },
+  {
+   "name": "fall damage",
+   "side": "both"
+  },
+  {
+   "name": "the glider",
+   "side": "both"
+  }
+ ],
+ "features": [
+  {
+   "what": "Starts on the game and on a server, once, and can reload while the game runs",
+   "side": "both",
+   "kinds": {
+    "kiln": 1,
+    "lookup": 1
+   }
+  },
+  {
+   "what": "Settings, keys and an on/off switch in the mod's file and in Kiln",
+   "side": "both",
+   "kinds": {
+    "key": 1,
+    "kiln": 1,
+    "setting": 1
+   }
+  },
+  {
+   "what": "Hold on the world map to teleport where you point, at a pin or your grave, also with a controller",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.mapInput",
+     "how": "hooked"
+    }
+   ],
+   "kinds": {
+    "hook": 1,
+    "pad": 1,
+    "state-read": 3
+   }
+  },
+  {
+   "what": "The map stays still while you hold",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.mapViewportUpdate",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "state-write": 1
+   },
+   "writes": [
+    "the map's hold"
+   ],
+   "own": "Kiln has no field for the map's hold"
+  },
+  {
+   "what": "A hold ring, countdown and arrival notices in the game's look, with a portrait, in your language",
+   "side": "client",
+   "functions": [
+    {
+     "id": "skills.uiLayerBegin",
+     "how": "called"
+    },
+    {
+     "id": "skills.uiLayerEnd",
+     "how": "called"
+    },
+    {
+     "id": "ui.childFrame",
+     "how": "called"
+    },
+    {
+     "id": "ui.commandLoop",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.createDynamicTexture",
+     "how": "called"
+    },
+    {
+     "id": "ui.drawImageRef",
+     "how": "called"
+    },
+    {
+     "id": "ui.drawImageSubUv",
+     "how": "called"
+    },
+    {
+     "id": "ui.fillWidget",
+     "how": "called"
+    },
+    {
+     "id": "ui.frameEnd",
+     "how": "called"
+    },
+    {
+     "id": "ui.frameSetSize",
+     "how": "called"
+    },
+    {
+     "id": "ui.locaText",
+     "how": "called"
+    },
+    {
+     "id": "ui.nativeTextDraw",
+     "how": "called"
+    },
+    {
+     "id": "ui.nativeTextLine",
+     "how": "called"
+    },
+    {
+     "id": "ui.playStateUi",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.uiScopeClose",
+     "how": "called"
+    },
+    {
+     "id": "ui.uiScopeOpen",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 8,
+    "hook": 2,
+    "state-read": 2,
+    "thread": 1
+   }
+  },
+  {
+   "what": "Asks the host to teleport you on someone else's server, also with text chat off",
+   "side": "both",
+   "functions": [
+    {
+     "id": "ui.dispatchCommand",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 2,
+    "net": 1,
+    "state-write": 1
+   },
+   "writes": [
+    "the text chat switch"
+   ],
+   "own": "Kiln cannot send a hidden chat line for a mod"
+  },
+  {
+   "what": "Works with the map mod's pins, levels and live view",
+   "side": "client",
+   "unnamed": 2,
+   "kinds": {
+    "call": 2
+   }
+  },
+  {
+   "what": "The game's own teleport cast, also where the game forbids travel, in the air and under water",
+   "side": "both",
+   "functions": [
+    {
+     "id": "players.travelRefusal",
+     "how": "one call redirected"
+    },
+    {
+     "id": "world.playerSystem",
+     "how": "one call redirected"
+    }
+   ],
+   "unnamed": 1,
+   "kinds": {
+    "call": 1,
+    "redirect": 2,
+    "state-write": 1
+   },
+   "writes": [
+    "the teleport cast"
+   ],
+   "own": "Kiln has no call that starts a player's teleport"
+  },
+  {
+   "what": "You arrive on solid ground, and the first trip plays a prank",
+   "side": "both",
+   "functions": [
+    {
+     "id": "chat.chatLogAdd",
+     "how": "hooked"
+    },
+    {
+     "id": "net.serverReceive",
+     "how": "hooked"
+    },
+    {
+     "id": "queries.resetBoundsSet",
+     "how": "hooked"
+    },
+    {
+     "id": "queries.voxelRay",
+     "how": "called"
+    },
+    {
+     "id": "world.currentEntityId",
+     "how": "called"
+    },
+    {
+     "id": "world.guardedTeleportUpdate",
+     "how": "one call redirected"
+    },
+    {
+     "id": "world.markWritten",
+     "how": "called"
+    },
+    {
+     "id": "world.notifyTeleport",
+     "how": "called"
+    },
+    {
+     "id": "world.queuePush",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 5,
+    "hook": 3,
+    "redirect": 1,
+    "save": 1,
+    "state-read": 4,
+    "state-write": 2
+   },
+   "writes": [
+    "the teleport target"
+   ],
+   "own": "Kiln's teleport moves a player at once; this waits for the ground and can bring you back"
+  },
+  {
+   "what": "Stays under the world's ceiling and knows the ground far away",
+   "side": "both",
+   "functions": [
+    {
+     "id": "world.groundQuery",
+     "how": "hooked"
+    }
+   ],
+   "kinds": {
+    "hook": 1,
+    "state-read": 1
+   }
+  },
+  {
+   "what": "No fall damage and a slower fall while you travel, and your glider afterwards",
+   "side": "both",
+   "functions": [
+    {
+     "id": "players.fallDamage",
+     "how": "one call redirected"
+    },
+    {
+     "id": "players.fallDetection",
+     "how": "one call redirected"
+    },
+    {
+     "id": "players.glider",
+     "how": "one call redirected"
+    },
+    {
+     "id": "players.gravity",
+     "how": "one call redirected"
+    },
+    {
+     "id": "players.motion",
+     "how": "one call redirected"
+    }
+   ],
+   "kinds": {
+    "redirect": 5,
+    "state-write": 4
+   },
+   "writes": [
+    "fall damage",
+    "the glider"
+   ],
+   "own": "Kiln has no field for a pending fall or a player's glider block"
+  },
+  {
+   "what": "Developer tools in test builds",
+   "side": "client",
+   "kinds": {
+    "ui": 1
+   },
+   "draws": true
+  },
+  {
+   "what": "Runs under the loader, with hot reload, its own log and state kept across reloads",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 8,
+    "setting": 2,
+    "thread": 3
+   }
+  },
+  {
+   "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
+   "side": "both",
+   "shared": true,
+   "unnamed": 2,
+   "kinds": {
+    "hook": 1,
+    "lookup": 2,
+    "redirect": 1
+   }
+  },
+  {
+   "what": "Keys and controller buttons you can rebind, hidden from the game while the mod uses them",
+   "side": "client",
+   "shared": true,
+   "unnamed": 1,
+   "kinds": {
+    "hook": 1,
+    "key": 2,
+    "pad": 1,
+    "setting": 1,
+    "thread": 1
+   }
+  },
+  {
+   "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
+   "side": "both",
+   "shared": true,
+   "unnamed": 1,
+   "kinds": {
+    "call": 1,
+    "key": 2,
+    "kiln": 3,
+    "save": 2,
+    "setting": 2,
+    "ui": 2
+   }
+  },
+  {
+   "what": "Finds what it needs in the running game build and switches off what an update broke",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 1,
+    "lookup": 5
+   }
+  },
+  {
+   "what": "Makes the game do what its menus would (send chat, move items, open screens)",
+   "side": "client",
+   "shared": true,
+   "functions": [
+    {
+     "id": "ui.dispatchCommand",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "lookup": 2
+   }
+  }
+ ]
+}

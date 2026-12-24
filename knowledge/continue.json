@@ -1,0 +1,259 @@
+{
+ "format": 1,
+ "id": "continue",
+ "name": "Continue",
+ "version": "1.3.12",
+ "side": "client",
+ "writes": [
+  {
+   "name": "the menu's commands",
+   "side": "client"
+  }
+ ],
+ "features": [
+  {
+   "what": "Starts once, alone or under a loader",
+   "side": "client",
+   "kinds": {
+    "kiln": 2,
+    "save": 1
+   }
+  },
+  {
+   "what": "Settings and switch in Kiln's launcher and pause menu",
+   "side": "client",
+   "kinds": {
+    "kiln": 1,
+    "setting": 1
+   }
+  },
+  {
+   "what": "Finds the places in the game it needs",
+   "side": "client",
+   "kinds": {
+    "lookup": 4
+   }
+  },
+  {
+   "what": "CONTINUE on the main menu, with the server or world it resumes underneath",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.mainMenuEntry",
+     "how": "called"
+    },
+    {
+     "id": "ui.mainMenuEntry",
+     "how": "one call redirected"
+    },
+    {
+     "id": "ui.nativeTextDraw",
+     "how": "called"
+    },
+    {
+     "id": "ui.nativeTextLine",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 3,
+    "redirect": 1,
+    "state-read": 1,
+    "state-write": 1
+   }
+  },
+  {
+   "what": "A CONTINUE tile on the Play Selection screen",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.focusGroupBegin",
+     "how": "one call redirected"
+    },
+    {
+     "id": "ui.frameEnd",
+     "how": "called"
+    },
+    {
+     "id": "ui.frameSetSize",
+     "how": "called"
+    },
+    {
+     "id": "ui.frameSetSize",
+     "how": "one call redirected"
+    },
+    {
+     "id": "ui.playSelectTile",
+     "how": "called"
+    },
+    {
+     "id": "ui.playSelectTileTexts",
+     "how": "called"
+    },
+    {
+     "id": "ui.uiScopeClose",
+     "how": "called"
+    },
+    {
+     "id": "ui.uiScopeOpen",
+     "how": "called"
+    },
+    {
+     "id": "ui.uiScopeOpen",
+     "how": "one call redirected"
+    }
+   ],
+   "kinds": {
+    "call": 5,
+    "redirect": 3,
+    "state-read": 1
+   }
+  },
+  {
+   "what": "Remembers the last server or world you played",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.pregameCommand",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.startWorld",
+     "how": "hooked"
+    }
+   ],
+   "kinds": {
+    "hook": 2,
+    "save": 1,
+    "state-read": 1
+   }
+  },
+  {
+   "what": "Joins your last server, typing its saved password for you",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.closeServerBrowser",
+     "how": "called"
+    },
+    {
+     "id": "ui.joinServer",
+     "how": "called"
+    },
+    {
+     "id": "ui.pushTextCommand",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 3,
+    "state-write": 1
+   },
+   "writes": [
+    "the menu's commands"
+   ],
+   "own": "the game's menu takes these commands only this way; the password never goes through the adapter's log or report"
+  },
+  {
+   "what": "Loads your last world",
+   "side": "client",
+   "kinds": {
+    "state-write": 2
+   },
+   "writes": [
+    "the menu's commands"
+   ],
+   "own": "Kiln has no name for starting a world from the menu"
+  },
+  {
+   "what": "Its words in your language, and the game's error window answered for a local test bridge",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.errorRespond",
+     "how": "called"
+    },
+    {
+     "id": "ui.errorWindow",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.locaText",
+     "how": "called"
+    }
+   ],
+   "unnamed": 1,
+   "kinds": {
+    "call": 3,
+    "hook": 1
+   }
+  },
+  {
+   "what": "Asks a saved server for its name before joining",
+   "side": "client",
+   "kinds": {
+    "net": 1,
+    "thread": 1
+   }
+  },
+  {
+   "what": "Runs under the loader, with hot reload, its own log and state kept across reloads",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 8,
+    "setting": 2,
+    "thread": 3
+   }
+  },
+  {
+   "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
+   "side": "both",
+   "shared": true,
+   "unnamed": 2,
+   "kinds": {
+    "hook": 1,
+    "lookup": 2,
+    "redirect": 1
+   }
+  },
+  {
+   "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
+   "side": "both",
+   "shared": true,
+   "unnamed": 1,
+   "kinds": {
+    "call": 1,
+    "key": 2,
+    "kiln": 3,
+    "save": 2,
+    "setting": 2,
+    "ui": 2
+   }
+  },
+  {
+   "what": "Finds what it needs in the running game build and switches off what an update broke",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 1,
+    "lookup": 5
+   }
+  },
+  {
+   "what": "Makes the game do what its menus would (send chat, move items, open screens)",
+   "side": "client",
+   "shared": true,
+   "functions": [
+    {
+     "id": "ui.dispatchCommand",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "lookup": 2
+   }
+  }
+ ]
+}

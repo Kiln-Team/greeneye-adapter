@@ -1,0 +1,571 @@
+{
+ "format": 1,
+ "id": "town-portal",
+ "name": "Town Portals",
+ "version": "2.0.14",
+ "side": "both",
+ "writes": [
+  {
+   "name": "the teleport target",
+   "side": "both"
+  },
+  {
+   "name": "streaming around portals",
+   "side": "both"
+  }
+ ],
+ "features": [
+  {
+   "what": "Finds the places in the game it needs",
+   "side": "both",
+   "kinds": {
+    "lookup": 2
+   }
+  },
+  {
+   "what": "T opens a portal home; walking through moves you once the far side has loaded",
+   "side": "both",
+   "functions": [
+    {
+     "id": "queries.voxelRay",
+     "how": "called"
+    },
+    {
+     "id": "world.currentEntityId",
+     "how": "called"
+    },
+    {
+     "id": "world.guardedTeleportUpdate",
+     "how": "one call redirected"
+    },
+    {
+     "id": "world.notifyTeleport",
+     "how": "called"
+    },
+    {
+     "id": "world.physicsRay",
+     "how": "called"
+    },
+    {
+     "id": "world.playerSystem",
+     "how": "one call redirected"
+    },
+    {
+     "id": "world.queuePush",
+     "how": "called"
+    },
+    {
+     "id": "world.entityComponent",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 5,
+    "key": 2,
+    "pad": 1,
+    "redirect": 2,
+    "state-read": 2,
+    "state-write": 1
+   },
+   "writes": [
+    "the teleport target"
+   ],
+   "own": "the game's teleport component is filled by the mod; Kiln's teleport moves at once"
+  },
+  {
+   "what": "Portals and travel are shared between players, also with text chat off",
+   "side": "both",
+   "functions": [
+    {
+     "id": "chat.chatLogAdd",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.dispatchCommand",
+     "how": "called"
+    },
+    {
+     "id": "world.observerList",
+     "how": "hooked"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "hook": 2,
+    "net": 1
+   }
+  },
+  {
+   "what": "The area round a portal end stays loaded and alive",
+   "side": "both",
+   "functions": [
+    {
+     "id": "net.serverReceive",
+     "how": "hooked"
+    },
+    {
+     "id": "spawn.destroyEntity",
+     "how": "hooked"
+    },
+    {
+     "id": "world.despawnGather",
+     "how": "hooked"
+    },
+    {
+     "id": "world.groundQuery",
+     "how": "hooked"
+    },
+    {
+     "id": "world.sceneCellUnload",
+     "how": "hooked"
+    },
+    {
+     "id": "world.despawnCheck",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "hook": 5,
+    "state-read": 1,
+    "state-write": 1
+   },
+   "writes": [
+    "streaming around portals"
+   ],
+   "own": "Kiln has no field for what a player's surroundings are"
+  },
+  {
+   "what": "Water flows through a portal",
+   "side": "both",
+   "functions": [
+    {
+     "id": "queries.waterInside",
+     "how": "called"
+    },
+    {
+     "id": "queries.waterServerUpdate",
+     "how": "hooked"
+    },
+    {
+     "id": "world.waterDispenserAdd",
+     "how": "called"
+    },
+    {
+     "id": "world.waterDispenserToggle",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 2,
+    "hook": 1
+   }
+  },
+  {
+   "what": "You cast with your own animation",
+   "side": "client",
+   "unnamed": 3,
+   "kinds": {
+    "call": 1,
+    "redirect": 2
+   }
+  },
+  {
+   "what": "Prompts and names in the game's look and words, with the keys and volume you set in the game",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.commandLoop",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.locaText",
+     "how": "called"
+    },
+    {
+     "id": "ui.playStateUi",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.bindingRow",
+     "how": "used"
+    },
+    {
+     "id": "ui.createDynamicTexture",
+     "how": "used"
+    },
+    {
+     "id": "ui.drawImageColour",
+     "how": "used"
+    },
+    {
+     "id": "ui.drawImageRef",
+     "how": "used"
+    },
+    {
+     "id": "ui.fillWidget",
+     "how": "used"
+    },
+    {
+     "id": "ui.frameSetSize",
+     "how": "used"
+    },
+    {
+     "id": "ui.hintRow",
+     "how": "used"
+    },
+    {
+     "id": "ui.hintStyleInit",
+     "how": "used"
+    },
+    {
+     "id": "ui.image",
+     "how": "used"
+    },
+    {
+     "id": "ui.nineSlice",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "gpu": 1,
+    "hook": 2,
+    "state-read": 4,
+    "ui": 3
+   },
+   "draws": true
+  },
+  {
+   "what": "Sounds and voice lines near portals",
+   "side": "client",
+   "kinds": {
+    "sound": 2
+   },
+   "functions": [
+    {
+     "id": "vfx.destroyInstance",
+     "how": "used"
+    },
+    {
+     "id": "vfx.setSettings",
+     "how": "used"
+    }
+   ]
+  },
+  {
+   "what": "Look through a portal at the live far side",
+   "side": "client",
+   "functions": [
+    {
+     "id": "render.mipSolver",
+     "how": "hooked"
+    },
+    {
+     "id": "render.pipelineShaderCreate",
+     "how": "hooked"
+    },
+    {
+     "id": "render.projectionDescription",
+     "how": "hooked"
+    },
+    {
+     "id": "render.projectionMatrix",
+     "how": "hooked"
+    },
+    {
+     "id": "render.renderScale",
+     "how": "hooked"
+    },
+    {
+     "id": "render.sceneBind",
+     "how": "hooked"
+    },
+    {
+     "id": "render.sceneCreate",
+     "how": "hooked"
+    },
+    {
+     "id": "render.sceneTick",
+     "how": "hooked"
+    },
+    {
+     "id": "render.view",
+     "how": "hooked"
+    },
+    {
+     "id": "render.viewCreate",
+     "how": "hooked"
+    },
+    {
+     "id": "render.viewDestroy",
+     "how": "hooked"
+    },
+    {
+     "id": "build.tlsfAllocate",
+     "how": "used"
+    },
+    {
+     "id": "core.taskSystemCreate",
+     "how": "used"
+    },
+    {
+     "id": "players.equipmentVisibility",
+     "how": "used"
+    },
+    {
+     "id": "render.bindingLayoutCreate",
+     "how": "used"
+    },
+    {
+     "id": "render.bindingLayoutRelease",
+     "how": "used"
+    },
+    {
+     "id": "render.brickTreeCreate",
+     "how": "used"
+    },
+    {
+     "id": "render.brickTreeDestroy",
+     "how": "used"
+    },
+    {
+     "id": "render.copyImage",
+     "how": "used"
+    },
+    {
+     "id": "render.depthPassBegin",
+     "how": "used"
+    },
+    {
+     "id": "render.descriptorSet",
+     "how": "used"
+    },
+    {
+     "id": "render.downloadCreate",
+     "how": "used"
+    },
+    {
+     "id": "render.downloadImage",
+     "how": "used"
+    },
+    {
+     "id": "render.downloadPop",
+     "how": "used"
+    },
+    {
+     "id": "render.fogTilesCreate",
+     "how": "used"
+    },
+    {
+     "id": "render.groupCreate",
+     "how": "used"
+    },
+    {
+     "id": "render.groupDestroy",
+     "how": "used"
+    },
+    {
+     "id": "render.groupPose",
+     "how": "used"
+    },
+    {
+     "id": "render.importImage",
+     "how": "used"
+    },
+    {
+     "id": "render.instanceBind",
+     "how": "used"
+    },
+    {
+     "id": "render.instanceCreate",
+     "how": "used"
+    },
+    {
+     "id": "render.instanceDelete",
+     "how": "used"
+    },
+    {
+     "id": "render.instanceFlag",
+     "how": "used"
+    },
+    {
+     "id": "render.instanceTransform",
+     "how": "used"
+    },
+    {
+     "id": "render.mapVertices",
+     "how": "used"
+    },
+    {
+     "id": "render.markerBegin",
+     "how": "used"
+    },
+    {
+     "id": "render.markerEnd",
+     "how": "used"
+    },
+    {
+     "id": "render.memoryAllocate",
+     "how": "used"
+    },
+    {
+     "id": "render.passBegin",
+     "how": "used"
+    },
+    {
+     "id": "render.passEnd",
+     "how": "used"
+    },
+    {
+     "id": "render.sceneEnvironment",
+     "how": "used"
+    },
+    {
+     "id": "render.sceneReady",
+     "how": "used"
+    },
+    {
+     "id": "render.scopeBegin",
+     "how": "used"
+    },
+    {
+     "id": "render.scopeCommit",
+     "how": "used"
+    },
+    {
+     "id": "render.scopeEnd",
+     "how": "used"
+    },
+    {
+     "id": "render.scopePlan",
+     "how": "used"
+    },
+    {
+     "id": "render.scopePlanImage",
+     "how": "used"
+    },
+    {
+     "id": "render.terrainRequest",
+     "how": "used"
+    },
+    {
+     "id": "render.ticketRelease",
+     "how": "used"
+    },
+    {
+     "id": "render.vertexLayoutCreate",
+     "how": "used"
+    },
+    {
+     "id": "render.viewUpdate",
+     "how": "used"
+    }
+   ],
+   "unnamed": 7,
+   "kinds": {
+    "call": 2,
+    "hook": 7,
+    "redirect": 3
+   }
+  },
+  {
+   "what": "The portal surface, its light and stored pictures drawn with the mod's own shaders",
+   "side": "client",
+   "kinds": {
+    "gpu": 1
+   }
+  },
+  {
+   "what": "The view from home is kept on disk; other mods can show the portals; settings in Kiln",
+   "side": "both",
+   "unnamed": 1,
+   "kinds": {
+    "kiln": 1,
+    "patch": 1,
+    "save": 1,
+    "setting": 1,
+    "state-read": 1,
+    "thread": 1,
+    "ui": 1,
+    "window": 1
+   }
+  },
+  {
+   "what": "Runs under the loader, with hot reload, its own log and state kept across reloads",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 8,
+    "setting": 2,
+    "thread": 3
+   }
+  },
+  {
+   "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
+   "side": "both",
+   "shared": true,
+   "unnamed": 2,
+   "kinds": {
+    "hook": 1,
+    "lookup": 2,
+    "redirect": 1
+   }
+  },
+  {
+   "what": "Keys and controller buttons you can rebind, hidden from the game while the mod uses them",
+   "side": "client",
+   "shared": true,
+   "unnamed": 1,
+   "kinds": {
+    "hook": 1,
+    "key": 2,
+    "pad": 1,
+    "setting": 1,
+    "thread": 1
+   }
+  },
+  {
+   "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
+   "side": "both",
+   "shared": true,
+   "unnamed": 1,
+   "kinds": {
+    "call": 1,
+    "key": 2,
+    "kiln": 3,
+    "save": 2,
+    "setting": 2,
+    "ui": 2
+   }
+  },
+  {
+   "what": "Finds what it needs in the running game build and switches off what an update broke",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 1,
+    "lookup": 5
+   }
+  },
+  {
+   "what": "Follows the keys and buttons you set in the game",
+   "side": "client",
+   "shared": true,
+   "kinds": {
+    "state-read": 3
+   }
+  },
+  {
+   "what": "Button tips drawn like the game's own",
+   "side": "client",
+   "shared": true,
+   "kinds": {
+    "lookup": 1,
+    "state-read": 1,
+    "state-write": 1,
+    "ui": 2
+   },
+   "draws": true
+  }
+ ]
+}

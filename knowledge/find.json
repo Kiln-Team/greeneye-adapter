@@ -1,0 +1,369 @@
+{
+ "format": 1,
+ "id": "find",
+ "name": "Find - Base Storage Search",
+ "version": "1.2.27",
+ "side": "client",
+ "writes": [
+  {
+   "name": "typing state",
+   "side": "client"
+  },
+  {
+   "name": "mouse speed",
+   "side": "client"
+  },
+  {
+   "name": "draw order",
+   "side": "client"
+  }
+ ],
+ "features": [
+  {
+   "what": "Finds the places, fields and item data in the game it needs",
+   "side": "client",
+   "functions": [
+    {
+     "id": "content.itemRegistryFind",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.commandLoop",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.image",
+     "how": "hooked"
+    },
+    {
+     "id": "world.iterBegin",
+     "how": "one call redirected"
+    }
+   ],
+   "kinds": {
+    "hook": 3,
+    "lookup": 3,
+    "redirect": 1,
+    "state-read": 1
+   }
+  },
+  {
+   "what": "Shift+F opens a search box with suggestions, in your language",
+   "side": "client",
+   "functions": [
+    {
+     "id": "chat.textInputState",
+     "how": "one call redirected"
+    },
+    {
+     "id": "ui.dispatchCommand",
+     "how": "called"
+    },
+    {
+     "id": "ui.locaText",
+     "how": "called"
+    },
+    {
+     "id": "ui.playStateUi",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.closeKeyboard",
+     "how": "used"
+    },
+    {
+     "id": "ui.editTextSet",
+     "how": "used"
+    },
+    {
+     "id": "ui.frameSetSize",
+     "how": "used"
+    },
+    {
+     "id": "ui.nineSlice",
+     "how": "used"
+    }
+   ],
+   "unnamed": 1,
+   "kinds": {
+    "call": 2,
+    "hook": 1,
+    "kiln": 1,
+    "redirect": 2,
+    "setting": 2,
+    "ui": 1
+   },
+   "draws": true
+  },
+  {
+   "what": "Typing and the mouse go to the search box, not the game",
+   "side": "client",
+   "kinds": {
+    "pad": 1,
+    "state-write": 2,
+    "window": 2
+   },
+   "writes": [
+    "typing state",
+    "mouse speed"
+   ],
+   "own": "Kiln has no field for the text box's state or the mouse speed"
+  },
+  {
+   "what": "Also searches from the Skills page",
+   "side": "client",
+   "functions": [
+    {
+     "id": "skills.treePage",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.actionHint",
+     "how": "one call redirected"
+    },
+    {
+     "id": "ui.actionHints",
+     "how": "one call redirected"
+    },
+    {
+     "id": "ui.chestFooter",
+     "how": "called"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "hook": 1,
+    "redirect": 2,
+    "state-read": 1
+   }
+  },
+  {
+   "what": "Found chests glow, show through walls and on a compass strip",
+   "side": "client",
+   "functions": [
+    {
+     "id": "render.instanceCreate",
+     "how": "called"
+    },
+    {
+     "id": "render.outlineColour",
+     "how": "hooked"
+    },
+    {
+     "id": "render.outlineSetGroups",
+     "how": "called"
+    },
+    {
+     "id": "ui.spatialHud",
+     "how": "hooked"
+    },
+    {
+     "id": "world.iterNext",
+     "how": "one call redirected"
+    },
+    {
+     "id": "render.instanceBind",
+     "how": "used"
+    },
+    {
+     "id": "render.instanceDelete",
+     "how": "used"
+    },
+    {
+     "id": "render.instanceStage",
+     "how": "used"
+    },
+    {
+     "id": "render.instanceTransform",
+     "how": "used"
+    },
+    {
+     "id": "render.sdfDelete",
+     "how": "used"
+    },
+    {
+     "id": "ui.projectToScreen",
+     "how": "used"
+    }
+   ],
+   "unnamed": 2,
+   "kinds": {
+    "call": 2,
+    "hook": 2,
+    "redirect": 3,
+    "state-read": 1
+   }
+  },
+  {
+   "what": "Found items light up in chests, windows, crafting and on their icons",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.chestWindow",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.drawImageColour",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.itemIcon",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.itemSlotDraw",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.dialogInit",
+     "how": "used"
+    },
+    {
+     "id": "ui.drawImageRef",
+     "how": "used"
+    },
+    {
+     "id": "ui.drawListImage",
+     "how": "used"
+    },
+    {
+     "id": "ui.drawListNineSlice",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "hook": 4,
+    "state-read": 1
+   }
+  },
+  {
+   "what": "Marks sit under the map mod's minimap, and the map mod can pin and borrow the search",
+   "side": "client",
+   "unnamed": 1,
+   "kinds": {
+    "call": 1,
+    "state-write": 1
+   },
+   "writes": [
+    "draw order"
+   ]
+  },
+  {
+   "what": "Knows your base, what is in every chest and what you have unlocked",
+   "side": "client",
+   "functions": [
+    {
+     "id": "world.readOther",
+     "how": "called"
+    },
+    {
+     "id": "world.entityComponent",
+     "how": "used"
+    },
+    {
+     "id": "world.entityRecord",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "state-read": 2
+   }
+  },
+  {
+   "what": "Keys and controller chord, changeable in Kiln",
+   "side": "client",
+   "kinds": {
+    "key": 2,
+    "thread": 1,
+    "ui": 1
+   }
+  },
+  {
+   "what": "Runs under the loader, with hot reload, its own log and state kept across reloads",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 8,
+    "setting": 2,
+    "thread": 3
+   }
+  },
+  {
+   "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
+   "side": "both",
+   "shared": true,
+   "unnamed": 2,
+   "kinds": {
+    "hook": 1,
+    "lookup": 2,
+    "redirect": 1
+   }
+  },
+  {
+   "what": "Keys and controller buttons you can rebind, hidden from the game while the mod uses them",
+   "side": "client",
+   "shared": true,
+   "unnamed": 1,
+   "kinds": {
+    "hook": 1,
+    "key": 2,
+    "pad": 1,
+    "setting": 1,
+    "thread": 1
+   }
+  },
+  {
+   "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
+   "side": "both",
+   "shared": true,
+   "unnamed": 1,
+   "kinds": {
+    "call": 1,
+    "key": 2,
+    "kiln": 3,
+    "save": 2,
+    "setting": 2,
+    "ui": 2
+   }
+  },
+  {
+   "what": "Finds what it needs in the running game build and switches off what an update broke",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 1,
+    "lookup": 5
+   }
+  },
+  {
+   "what": "Its older hook helpers: hooks, calls and finding code and data by name",
+   "side": "both",
+   "shared": true,
+   "functions": [
+    {
+     "id": "content.itemRegistryFind",
+     "how": "hooked"
+    }
+   ],
+   "unnamed": 4,
+   "kinds": {
+    "hook": 3,
+    "lookup": 3,
+    "redirect": 2
+   }
+  },
+  {
+   "what": "Button tips drawn like the game's own",
+   "side": "client",
+   "shared": true,
+   "kinds": {
+    "lookup": 1,
+    "state-read": 1,
+    "state-write": 1,
+    "ui": 2
+   },
+   "draws": true
+  }
+ ]
+}

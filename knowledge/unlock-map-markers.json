@@ -1,0 +1,679 @@
+{
+ "format": 1,
+ "id": "unlock-map-markers",
+ "name": "The Worst Map Mod",
+ "version": "1.4.7",
+ "side": "client",
+ "writes": [
+  {
+   "name": "map markers",
+   "side": "client"
+  },
+  {
+   "name": "map view",
+   "side": "client"
+  },
+  {
+   "name": "camera and time of day",
+   "side": "client"
+  },
+  {
+   "name": "mouse speed",
+   "side": "client"
+  },
+  {
+   "name": "draw order",
+   "side": "client"
+  }
+ ],
+ "features": [
+  {
+   "what": "Starts once, reloads while the game runs and finds its places in the game",
+   "side": "client",
+   "kinds": {
+    "kiln": 4,
+    "lookup": 3
+   }
+  },
+  {
+   "what": "Hidden markers on the map, real places keep their icons, chest and locked-travel marker types",
+   "side": "client",
+   "functions": [
+    {
+     "id": "markers.mapIconDraw",
+     "how": "hooked"
+    },
+    {
+     "id": "markers.mapName",
+     "how": "hooked"
+    },
+    {
+     "id": "markers.mapPinDraw",
+     "how": "hooked"
+    },
+    {
+     "id": "markers.mapPlateDraw",
+     "how": "hooked"
+    },
+    {
+     "id": "markers.replicateHiddenTest",
+     "how": "code changed"
+    },
+    {
+     "id": "markers.typeRecord",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.mapRebuildMarkers",
+     "how": "hooked"
+    }
+   ],
+   "unnamed": 4,
+   "kinds": {
+    "hook": 7,
+    "patch": 4,
+    "state-write": 4
+   },
+   "writes": [
+    "map markers"
+   ],
+   "own": "most of this is code the mod changes itself; Kiln's map markers don't keep this"
+  },
+  {
+   "what": "A Map Key and filter panel, a marker menu and key hints on the World Map",
+   "side": "client",
+   "functions": [
+    {
+     "id": "markers.typeFilterSet",
+     "how": "called"
+    },
+    {
+     "id": "ui.actionHint",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.actionHints",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.checkWidgetButton",
+     "how": "called"
+    },
+    {
+     "id": "ui.dialogInit",
+     "how": "called"
+    },
+    {
+     "id": "ui.mapCanvasDraw",
+     "how": "called"
+    },
+    {
+     "id": "ui.mapFilterMenu",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.mapInput",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.mapMarkerMenu",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.mapPulse",
+     "how": "called"
+    },
+    {
+     "id": "ui.mapViewFocus",
+     "how": "called"
+    },
+    {
+     "id": "ui.menuButton",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.menuWindow",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.bindingRow",
+     "how": "used"
+    },
+    {
+     "id": "ui.hintStyleInit",
+     "how": "used"
+    },
+    {
+     "id": "ui.menuEntryMake",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 2,
+    "hook": 5,
+    "key": 1,
+    "ui": 3,
+    "window": 1
+   },
+   "draws": true
+  },
+  {
+   "what": "Fog of war colour and opacity on the map, and how much of the map you clear",
+   "side": "client",
+   "functions": [
+    {
+     "id": "rules.fogDiscover",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.mapCanvasDraw",
+     "how": "code changed"
+    }
+   ],
+   "kinds": {
+    "hook": 1,
+    "patch": 1
+   },
+   "own": "the World Map's fog colour has no Kiln field"
+  },
+  {
+   "what": "Dungeon maps with floors, held to the hall",
+   "side": "client",
+   "unnamed": 2,
+   "kinds": {
+    "patch": 2,
+    "state-read": 1
+   }
+  },
+  {
+   "what": "A minimap with clock, weather and contour lines",
+   "side": "client",
+   "functions": [
+    {
+     "id": "render.pipelineShaderCreate",
+     "how": "hooked"
+    },
+    {
+     "id": "render.shaderModuleCreate",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.playStateUi",
+     "how": "hooked"
+    },
+    {
+     "id": "weather.sampleAt",
+     "how": "called"
+    },
+    {
+     "id": "ui.mapViewportUpdate",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "hook": 2,
+    "state-read": 1,
+    "state-write": 1
+   },
+   "writes": [
+    "map view"
+   ]
+  },
+  {
+   "what": "Player arrows, pings and shared pins with others who have the mod",
+   "side": "client",
+   "functions": [
+    {
+     "id": "markers.mapPlayers",
+     "how": "hooked"
+    },
+    {
+     "id": "pins.create",
+     "how": "hooked"
+    },
+    {
+     "id": "pins.remove",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.dispatchCommand",
+     "how": "called"
+    },
+    {
+     "id": "world.playerSystem",
+     "how": "hooked"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "hook": 3,
+    "net": 1,
+    "state-write": 1
+   }
+  },
+  {
+   "what": "Chat lines of the mod's own protocol stay out of the chat",
+   "side": "client",
+   "functions": [
+    {
+     "id": "chat.chatLogAdd",
+     "how": "hooked"
+    }
+   ],
+   "kinds": {
+    "hook": 1
+   }
+  },
+  {
+   "what": "Outlines show chests and veins through walls",
+   "side": "client",
+   "functions": [
+    {
+     "id": "render.instanceBind",
+     "how": "called"
+    },
+    {
+     "id": "render.instanceCreate",
+     "how": "called"
+    },
+    {
+     "id": "render.instanceDelete",
+     "how": "called"
+    },
+    {
+     "id": "render.instanceStage",
+     "how": "called"
+    },
+    {
+     "id": "render.instanceTransform",
+     "how": "called"
+    },
+    {
+     "id": "render.outlineInstance",
+     "how": "called"
+    },
+    {
+     "id": "render.outlineSetGroups",
+     "how": "called"
+    },
+    {
+     "id": "world.iterNext",
+     "how": "hooked"
+    },
+    {
+     "id": "world.readOther",
+     "how": "called"
+    },
+    {
+     "id": "render.outlineColour",
+     "how": "used"
+    }
+   ],
+   "unnamed": 3,
+   "kinds": {
+    "call": 1,
+    "hook": 4,
+    "state-read": 1
+   }
+  },
+  {
+   "what": "Wells and barrels you build show as water",
+   "side": "client",
+   "functions": [
+    {
+     "id": "world.iterBegin",
+     "how": "hooked"
+    }
+   ],
+   "kinds": {
+    "hook": 1
+   }
+  },
+  {
+   "what": "A live 3D view and base photos at noon and midnight",
+   "side": "client",
+   "functions": [
+    {
+     "id": "camera.transform",
+     "how": "hooked"
+    },
+    {
+     "id": "render.projectionMatrix",
+     "how": "hooked"
+    }
+   ],
+   "unnamed": 3,
+   "kinds": {
+    "gpu": 1,
+    "hook": 2,
+    "patch": 2,
+    "state-write": 2
+   },
+   "writes": [
+    "camera and time of day"
+   ],
+   "own": "the camera, far planes and clock are moved only while the view or a photo runs"
+  },
+  {
+   "what": "Sharper HD map pictures and vein surfaces",
+   "side": "client",
+   "unnamed": 4,
+   "kinds": {
+    "call": 1,
+    "hook": 2,
+    "kiln": 1,
+    "patch": 1
+   },
+   "functions": [
+    {
+     "id": "render.downloadCreate",
+     "how": "used"
+    },
+    {
+     "id": "render.downloadDestroy",
+     "how": "used"
+    },
+    {
+     "id": "render.downloadImage",
+     "how": "used"
+    },
+    {
+     "id": "render.downloadPop",
+     "how": "used"
+    },
+    {
+     "id": "render.passBegin",
+     "how": "used"
+    },
+    {
+     "id": "render.sceneTick",
+     "how": "used"
+    },
+    {
+     "id": "render.scopeBegin",
+     "how": "used"
+    },
+    {
+     "id": "render.scopeCommit",
+     "how": "used"
+    },
+    {
+     "id": "render.scopeEnd",
+     "how": "used"
+    },
+    {
+     "id": "render.scopePlan",
+     "how": "used"
+    },
+    {
+     "id": "render.scopePlanImage",
+     "how": "used"
+    },
+    {
+     "id": "render.terrainMarkDirty",
+     "how": "used"
+    },
+    {
+     "id": "render.ticketRelease",
+     "how": "used"
+    },
+    {
+     "id": "render.uploadRange",
+     "how": "used"
+    },
+    {
+     "id": "render.vertexLayoutCreate",
+     "how": "used"
+    },
+    {
+     "id": "render.viewDestroy",
+     "how": "used"
+    }
+   ]
+  },
+  {
+   "what": "The minimap takes the mouse and the controller when you want it",
+   "side": "client",
+   "unnamed": 1,
+   "kinds": {
+    "hook": 1,
+    "key": 1,
+    "pad": 1,
+    "state-write": 1,
+    "window": 1
+   },
+   "writes": [
+    "mouse speed"
+   ],
+   "own": "Kiln has no field for the mouse speed"
+  },
+  {
+   "what": "Draws its panels with the game's UI toolkit",
+   "side": "client",
+   "functions": [
+    {
+     "id": "quests.activeForMarker",
+     "how": "called"
+    },
+    {
+     "id": "quests.byId",
+     "how": "called"
+    },
+    {
+     "id": "skills.uiLayerBegin",
+     "how": "called"
+    },
+    {
+     "id": "skills.uiLayerEnd",
+     "how": "called"
+    },
+    {
+     "id": "ui.childFrame",
+     "how": "called"
+    },
+    {
+     "id": "ui.clipPush",
+     "how": "called"
+    },
+    {
+     "id": "ui.drawImageRef",
+     "how": "called"
+    },
+    {
+     "id": "ui.drawImageSubUv",
+     "how": "called"
+    },
+    {
+     "id": "ui.fillWidget",
+     "how": "called"
+    },
+    {
+     "id": "ui.frameEnd",
+     "how": "called"
+    },
+    {
+     "id": "ui.frameSetSize",
+     "how": "called"
+    },
+    {
+     "id": "ui.locaText",
+     "how": "called"
+    },
+    {
+     "id": "ui.nativeTextDraw",
+     "how": "called"
+    },
+    {
+     "id": "ui.nativeTextLine",
+     "how": "called"
+    },
+    {
+     "id": "ui.nineSlice",
+     "how": "called"
+    },
+    {
+     "id": "ui.opacityPush",
+     "how": "called"
+    },
+    {
+     "id": "ui.resolveAssetSpec",
+     "how": "called"
+    },
+    {
+     "id": "ui.uiScopeClose",
+     "how": "called"
+    },
+    {
+     "id": "ui.uiScopeOpen",
+     "how": "called"
+    },
+    {
+     "id": "ui.image",
+     "how": "used"
+    },
+    {
+     "id": "ui.meshAllocate",
+     "how": "used"
+    },
+    {
+     "id": "ui.meshSubmit",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 4,
+    "state-write": 2
+   },
+   "writes": [
+    "draw order"
+   ]
+  },
+  {
+   "what": "Asks the server, measures the ground and reads quests, lore and your explored map",
+   "side": "client",
+   "functions": [
+    {
+     "id": "queries.voxelRay",
+     "how": "called"
+    },
+    {
+     "id": "world.physicsRay",
+     "how": "called"
+    },
+    {
+     "id": "world.entityComponent",
+     "how": "used"
+    }
+   ],
+   "kinds": {
+    "call": 1,
+    "state-read": 2
+   }
+  },
+  {
+   "what": "Settings, shortcuts and records per world",
+   "side": "client",
+   "kinds": {
+    "kiln": 1,
+    "save": 2,
+    "setting": 2,
+    "thread": 1
+   }
+  },
+  {
+   "what": "Works with Teleport, Find, Radiance and others",
+   "side": "client",
+   "unnamed": 2,
+   "kinds": {
+    "call": 2,
+    "kiln": 1,
+    "state-read": 1,
+    "state-write": 2
+   }
+  },
+  {
+   "what": "Runs under the loader, with hot reload, its own log and state kept across reloads",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 8,
+    "setting": 2,
+    "thread": 3
+   }
+  },
+  {
+   "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
+   "side": "both",
+   "shared": true,
+   "unnamed": 2,
+   "kinds": {
+    "hook": 1,
+    "lookup": 2,
+    "redirect": 1
+   }
+  },
+  {
+   "what": "Keys and controller buttons you can rebind, hidden from the game while the mod uses them",
+   "side": "client",
+   "shared": true,
+   "unnamed": 1,
+   "kinds": {
+    "hook": 1,
+    "key": 2,
+    "pad": 1,
+    "setting": 1,
+    "thread": 1
+   }
+  },
+  {
+   "what": "Finds what it needs in the running game build and switches off what an update broke",
+   "side": "both",
+   "shared": true,
+   "kinds": {
+    "kiln": 1,
+    "lookup": 5
+   }
+  },
+  {
+   "what": "Its older hook helpers: hooks, calls and finding code and data by name",
+   "side": "both",
+   "shared": true,
+   "functions": [
+    {
+     "id": "content.itemRegistryFind",
+     "how": "hooked"
+    }
+   ],
+   "unnamed": 4,
+   "kinds": {
+    "hook": 3,
+    "lookup": 3,
+    "redirect": 2
+   }
+  },
+  {
+   "what": "Follows the keys and buttons you set in the game",
+   "side": "client",
+   "shared": true,
+   "kinds": {
+    "state-read": 3
+   }
+  },
+  {
+   "what": "Button tips drawn like the game's own",
+   "side": "client",
+   "shared": true,
+   "kinds": {
+    "lookup": 1,
+    "state-read": 1,
+    "state-write": 1,
+    "ui": 2
+   },
+   "draws": true
+  }
+ ],
+ "notes": [
+  "It finds some of the places it patches by searching the game's code in memory. Where Kiln or the adapter has changed those bytes, it does not find the place and switches that feature off."
+ ]
+}
