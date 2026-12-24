@@ -35,3 +35,8 @@ target_compile_definitions(greeneye-adapter-claim PRIVATE WIN32_LEAN_AND_MEAN NO
 set_target_properties(greeneye-adapter-claim PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/mod/greeneye-adapter-claim")
 configure_file(dev/claim/native.json "${CMAKE_BINARY_DIR}/mod/greeneye-adapter-claim/native.json" COPYONLY)
+
+option(GREENEYE_TESTS "Build the Windows tests (tests/hooks.sh)" OFF)
+if(GREENEYE_TESTS)
+    include(tests/hooks.cmake)
+endif()

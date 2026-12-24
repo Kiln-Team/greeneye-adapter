@@ -1,0 +1,773 @@
+// SPDX-License-Identifier: MIT
+// Where Greeneye's hooks and redirected calls go: hot.cpp (the production hook owner) over a fake Kiln, on stand-in game
+// functions and DLLs, under Wine, no game. The fake kiln.hooks is a small chain that really patches the functions; the fake
+// function service has wrap, as a later Kiln does. From kiln-greeneye's tests/chain_test.cpp.
+//   tools/run exec <worktree> --need wine --need xwin --need clang -- bash tests/hooks.sh
+#include "../src/host/hot.cpp"
+
+#include "hooks_game.h"
+#include "kiln/names.h"
+#include "kiln/same_code.h"
+
+using kgreeneye::record::Route;
+namespace place = kgreeneye::place;
+namespace names = kgreeneye::names;
+namespace record = kgreeneye::record;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The game: functions with unwind data, a call site for each, and a stub that only jumps on. game K gives
+// ((7a + b + K) ^ 0x5A5A) + K; their first 16 bytes move without fixing up.
+namespace {
+std::atomic<int> g_real[32];
+}
+extern "C" uint64_t game_body(uint64_t a, uint64_t b, uint64_t k) {
+    ++g_real[k];
+    return ((a * 7 + b + k) ^ 0x5A5Aull) + k;
+}
+asm(R"(
+    .intel_syntax noprefix
+    .text
+    .macro GAME k
+    .globl game\k
+    .def game\k
+    .scl 2
+    .type 32
+    .endef
+    .p2align 4
+game\k:
+    .seh_proc game\k
+    push rbx
+    .seh_pushreg rbx
+    push rsi
+    .seh_pushreg rsi
+    push rdi
+    .seh_pushreg rdi
+    sub rsp, 0x80
+    .seh_stackalloc 0x80
+    .seh_endprologue
+    mov rbx, rcx
+    mov rsi, rdx
+    mov r8d, \k
+    call game_body
+    add rsp, 0x80
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+    .seh_endproc
+    .endm
+    GAME 1
+    GAME 2
+    GAME 3
+    GAME 4
+    GAME 5
+    GAME 6
+    GAME 7
+    GAME 8
+    GAME 9
+    GAME 10
+    GAME 11
+    GAME 12
+    GAME 13
+    GAME 14
+    GAME 15
+    GAME 16
+    GAME 17
+    GAME 18
+    GAME 19
+    GAME 20
+    GAME 21
+    GAME 22
+    GAME 23
+    GAME 24
+    GAME 25
+    GAME 26
+    .p2align 4
+    .globl game_stub
+    .def game_stub
+    .scl 2
+    .type 32
+    .endef
+game_stub:
+    .byte 0xE9
+    .long game20 - . - 4
+    .p2align 4, 0xCC
+    .globl game_ui_loop
+    .def game_ui_loop
+    .scl 2
+    .type 32
+    .endef
+    .p2align 4
+game_ui_loop:
+    .seh_proc game_ui_loop
+    .byte 0x40
+    push rbx
+    .seh_pushreg rbx
+    push rbp
+    .seh_pushreg rbp
+    push rsi
+    .seh_pushreg rsi
+    push rdi
+    .seh_pushreg rdi
+    push r12
+    .seh_pushreg r12
+    push r13
+    .seh_pushreg r13
+    push r14
+    .seh_pushreg r14
+    push r15
+    .seh_pushreg r15
+    sub rsp, 0x98
+    .seh_stackalloc 0x98
+    .seh_endprologue
+    lea rax, [rcx + 0x34F10]
+    add rsp, 0x98
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rdi
+    pop rsi
+    pop rbp
+    pop rbx
+    ret
+    .seh_endproc
+    .att_syntax
+)");
+#define DECL(K) extern "C" uint64_t game##K(uint64_t, uint64_t);
+DECL(1) DECL(2) DECL(3) DECL(4) DECL(5) DECL(6) DECL(7) DECL(8) DECL(9) DECL(10) DECL(11) DECL(12) DECL(13) DECL(14)
+DECL(15) DECL(16) DECL(17) DECL(18) DECL(19) DECL(20) DECL(21) DECL(22) DECL(23) DECL(24) DECL(25) DECL(26)
+extern "C" void game_stub();
+extern "C" void game_ui_loop(void*);
+// Call sites. Nothing else may name a game function by address: the tests take each one from its call (callee()).
+#define SITE(N, K) \
+    __declspec(noinline) uint64_t site##N(uint64_t a, uint64_t b) { return game##K(a, b) + 1; }
+SITE(1, 1) SITE(2, 2) SITE(3, 3) SITE(4, 4) SITE(5, 5) SITE(6, 6) SITE(7, 7) SITE(8, 8) SITE(9, 9) SITE(10, 10)
+SITE(11, 11) SITE(12, 12) SITE(13, 13) SITE(14, 14) SITE(15, 15) SITE(16, 16) SITE(17, 17) SITE(18, 18) SITE(19, 19)
+SITE(20, 20) SITE(21, 21) SITE(22, 22) SITE(23, 23) SITE(24, 24) SITE(25, 25) SITE(26, 26)
+SITE(30, 10)  // a second caller of game10
+__declspec(noinline) uint64_t site_stub(uint64_t a, uint64_t b) {
+    return reinterpret_cast<uint64_t (*)(uint64_t, uint64_t)>(&game_stub)(a, b) + 1;
+}
+namespace {
+uint64_t (*volatile g_pointer)(uint64_t, uint64_t) = &game11;  // game11's address is also kept as a pointer
+
+using Fn = uint64_t (*)(uint64_t, uint64_t);
+const Fn g_sites[] = {nullptr, &site1, &site2, &site3, &site4, &site5, &site6, &site7, &site8, &site9, &site10, &site11,
+                      &site12, &site13, &site14, &site15, &site16, &site17, &site18, &site19, &site20, &site21, &site22,
+                      &site23, &site24, &site25, &site26};
+uint64_t want(int k, uint64_t a = 2, uint64_t b = 3) { return ((a * 7 + b + k) ^ 0x5A5Aull) + k; }
+
+// The call in site function `site` and where it goes, read from the code at run time.
+uint8_t* call_in(Fn site) {
+    auto* p = reinterpret_cast<uint8_t*>(site);
+    for (size_t i = 0, n; i < 64 && (n = kgreeneye::instruction_length(p + i, 16)) != 0; i += n)
+        if (p[i] == 0xE8) return p + i;
+    return nullptr;
+}
+uint8_t* site_call(int n) { return call_in(n == 30 ? &site30 : g_sites[n]); }
+uint8_t* callee(int n) {
+    uint8_t* at = site_call(n);
+    int32_t d;
+    std::memcpy(&d, at + 1, 4);
+    return at + 5 + d;
+}
+
+int g_fail = 0, g_pass = 0;
+void check(bool ok, const std::string& what, const std::string& detail = "") {
+    std::printf("%s %s%s%s\n", ok ? "PASS" : "FAIL", what.c_str(), detail.empty() ? "" : ": ", detail.c_str());
+    std::fflush(stdout);
+    ok ? ++g_pass : ++g_fail;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The fake kiln.hooks: a target jumps to the first link, each link's continuation to the next, the last to the copied
+// prologue. Higher priority first, among equals the newest first.
+struct Link {
+    KilnHandle handle;
+    int priority;
+    std::string label;
+    void* fn;
+    uint8_t* cont;
+};
+struct Chain {
+    uint8_t* entry;
+    uint8_t* trampoline;
+    std::vector<Link> links;
+};
+std::map<uintptr_t, Chain>& chains() {
+    static auto& c = *new std::map<uintptr_t, Chain>;
+    return c;
+}
+KilnHandle g_next = 1;
+uint32_t g_pad_targets = 0;
+constexpr KilnOwner kDeadOwner = 77, kNoWrapOwner = 99;
+
+uint8_t* jump_cell(void* to) {
+    auto* t = static_cast<uint8_t*>(VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    const uint8_t head[] = {0xFF, 0x25, 10, 0, 0, 0};
+    std::memcpy(t, head, 6);
+    std::memcpy(t + 16, &to, 8);
+    return t;
+}
+void point(uint8_t* cell, void* to) { InterlockedExchangePointer(reinterpret_cast<void* volatile*>(cell + 16), to); }
+void relink(Chain& c) {
+    for (size_t i = 0; i < c.links.size(); ++i)
+        point(c.links[i].cont, i + 1 < c.links.size() ? c.links[i + 1].fn : static_cast<void*>(c.trampoline));
+    point(c.entry, c.links.empty() ? static_cast<void*>(c.trampoline) : c.links[0].fn);
+}
+KilnResult install(uintptr_t target, int priority, const std::string& label, void* fn, void** original, KilnHandle* out) {
+    auto it = chains().find(target);
+    if (it == chains().end()) {
+        auto* p = reinterpret_cast<uint8_t*>(target);
+        size_t len = 0;
+        while (len < 14) {
+            const size_t n = kgreeneye::instruction_length(p + len, 16);
+            if (!n || p[len] == 0xE8 || p[len] == 0xE9 || (p[len] & 0xF0) == 0x70) return KILN_ERR_UNAVAILABLE;  // entry check
+            len += n;
+        }
+        auto* t = static_cast<uint8_t*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        std::memcpy(t, p, len);
+        const uint8_t back[] = {0xFF, 0x25, 0, 0, 0, 0};
+        std::memcpy(t + len, back, 6);
+        const uintptr_t to = target + len;
+        std::memcpy(t + len + 6, &to, 8);
+        Chain c{jump_cell(t), t, {}};
+        std::vector<uint8_t> jmp(len, 0x90);
+        std::memcpy(jmp.data(), back, 6);
+        std::memcpy(jmp.data() + 6, &c.entry, 8);
+        DWORD old;
+        VirtualProtect(p, len, PAGE_EXECUTE_READWRITE, &old);
+        std::memcpy(p, jmp.data(), len);
+        VirtualProtect(p, len, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), p, len);
+        it = chains().emplace(target, std::move(c)).first;
+    }
+    Chain& c = it->second;
+    Link link{g_next++, priority, label, fn, jump_cell(c.trampoline)};
+    *original = link.cont;
+    *out = link.handle;
+    auto at = c.links.begin();
+    while (at != c.links.end() && at->priority > priority) ++at;
+    c.links.insert(at, link);
+    relink(c);
+    return KILN_OK;
+}
+KilnResult drop(KilnHandle h) {
+    for (auto& [target, c] : chains())
+        for (auto it = c.links.begin(); it != c.links.end(); ++it)
+            if (it->handle == h) return c.links.erase(it), relink(c), KILN_OK;
+    return KILN_ERR_NOT_FOUND;
+}
+std::string labels(const void* target) {
+    std::string s;
+    if (auto it = chains().find(reinterpret_cast<uintptr_t>(target)); it != chains().end())
+        for (const Link& l : it->second.links) s += (s.empty() ? "" : ",") + l.label;
+    return s;
+}
+
+std::vector<uintptr_t>& opened() {
+    static auto& v = *new std::vector<uintptr_t>;
+    return v;
+}
+bool hookable_address(uintptr_t target) {
+    uintptr_t base;
+    size_t size;
+    hot::ImageSpan(base, size);
+    if (target >= base && target < base + size) return true;
+    MEMORY_BASIC_INFORMATION mbi{};
+    for (const uintptr_t m : opened())
+        if (VirtualQuery(reinterpret_cast<void*>(target), &mbi, sizeof mbi) &&
+            reinterpret_cast<uintptr_t>(mbi.AllocationBase) == m)
+            return true;
+    return false;
+}
+KilnResult KILN_CALL t_raw_detour(KilnOwner owner, uintptr_t target, const KilnHookOrder* order, void* fn, void** original,
+                                  KilnHandle* out) {
+    if (owner == kDeadOwner) return KILN_ERR_REVOKED;
+    if (!fn || !hookable_address(target)) return KILN_ERR_INVALID_ARGUMENT;
+    return install(target, order->priority, std::string(order->label.ptr, order->label.len), fn, original, out);
+}
+KilnResult KILN_CALL t_revoke(KilnHandle h) { return drop(h); }
+KilnResult KILN_CALL t_stats(KilnHooksStats* out) {
+    out->targets = static_cast<uint32_t>(chains().size()) + g_pad_targets;
+    out->targets_cap = 512;
+    return KILN_OK;
+}
+KilnResult KILN_CALL t_code_state(uintptr_t address, size_t, uint32_t* state, uint64_t* generation) {
+    *state = chains().count(address) ? KILN_CODE_MANAGED : KILN_CODE_ORIGINAL;
+    *generation = 0;
+    return KILN_OK;
+}
+KilnResult KILN_CALL t_open_module(KilnOwner, KilnStr name, KilnHooksModule* out) {
+    const std::string n(name.ptr, name.len);
+    HMODULE h = GetModuleHandleA(n.c_str());
+    if (!h) return KILN_ERR_NOT_FOUND;
+    if (n == "hooks_test_dll2.dll") return KILN_ERR_UNAVAILABLE;  // one Kiln keeps closed
+    opened().push_back(reinterpret_cast<uintptr_t>(h));
+    out->base = reinterpret_cast<uintptr_t>(h);
+    return KILN_OK;
+}
+
+// ---- the fake function service ----------------------------------------------------------------
+struct Listed {
+    std::string id;
+    uintptr_t address;
+    uint32_t modes;
+};
+std::vector<Listed>& listed() {
+    static auto& v = *new std::vector<Listed>;
+    return v;
+}
+constexpr uint32_t kHookable = KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE;
+uint32_t KILN_CALL gf_count() { return static_cast<uint32_t>(listed().size()); }
+KilnResult KILN_CALL gf_at(uint32_t i, KilnGameFuncInfo* out) {
+    std::snprintf(out->id, sizeof out->id, "%s", listed()[i].id.c_str());
+    out->stable_id = i + 1;
+    out->modes = listed()[i].modes;
+    out->state = KILN_GF_STATE_RESOLVED;
+    out->address = listed()[i].address;
+    return KILN_OK;
+}
+KilnResult KILN_CALL gf_unsubscribe(KilnHandle h) { return drop(h); }
+KilnResult KILN_CALL gf_wrap(KilnOwner owner, uint32_t stable_id, const KilnHookOrder* order, void* fn, void** original,
+                             KilnHandle* out) {
+    const Listed& f = listed()[stable_id - 1];
+    if (owner == kDeadOwner) return KILN_ERR_REVOKED;
+    if (owner == kNoWrapOwner || f.id == "chat.chatLogAdd") return static_cast<KilnResult>(KILN_GF_ERR_MODE_DENIED);
+    return install(f.address, order->priority, "wrap:" + std::string(order->label.ptr, order->label.len), fn, original, out);
+}
+struct LaterGf : KilnGateFunctionsApi {
+    kgreeneye::wrap::Fn wrap = nullptr;
+};
+LaterGf g_gf;
+KilnHooksApi g_hooks{};
+place::Placer g_placer;
+
+// ---- main.cpp's wiring -----------------------------------------------------------------------
+std::map<std::string, KilnOwner> g_owners;
+KilnResult chain_place(const std::string& id, const place::Spot& spot, void* fn, void** original, place::Chained* out) {
+    const auto it = g_owners.find(id);
+    return g_placer.place(it == g_owners.end() ? 3 : it->second, id, spot, fn, original, out);
+}
+void chain_remove(const place::Chained& c) { g_placer.remove(c); }
+
+struct Note {
+    std::string mod;
+    uintptr_t at;
+    std::string source;
+};
+std::vector<Note>& notes() {
+    static auto& v = *new std::vector<Note>;
+    return v;
+}
+void note(const std::string& mod, uintptr_t at, const uint8_t*, const uint8_t*, size_t, const char* source) {
+    notes().push_back({mod, at, source});
+}
+bool noted(const std::string& mod, const std::string& source) {
+    for (const Note& n : notes())
+        if (n.mod == mod && n.source.find(source) != std::string::npos) return true;
+    return false;
+}
+
+std::vector<record::Place> places(const std::string& mod) {
+    std::vector<record::Place> out;
+    for (const auto& p : record::snapshot().places)
+        if (p.mod == mod) out.push_back(p);
+    return out;
+}
+bool row(const std::string& mod, Route route, const void* at, const void* function, const std::string& why = "",
+         bool call = false) {
+    for (const auto& p : places(mod))
+        if (p.route == route && p.call == call && p.at == reinterpret_cast<uintptr_t>(at) &&
+            p.function == reinterpret_cast<uintptr_t>(function) && (why.empty() ? p.why.empty() : p.why.find(why) != std::string::npos))
+            return true;
+    return false;
+}
+std::string rows(const std::string& mod) {
+    std::string s;
+    for (const auto& p : places(mod))
+        s += std::string(" [") + record::word(p.route) + (p.call ? " call " : " ") + std::to_string(p.at) + " " + p.why + "]";
+    return s;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A Greeneye mod's detour, as the mods write them: a lease, then the original; adds 1000 and its tag to the trace.
+std::string g_trace;
+template <int K>
+struct D {
+    static inline void* token = nullptr;
+    static inline Fn orig = nullptr;
+    static inline int calls = 0;
+    static uint64_t fn(uint64_t a, uint64_t b) {
+        const bool active = hot::Enter(token);
+        struct Leave { ~Leave() { hot::Leave(); } } leave;
+        if (!active) return orig(a, b);
+        ++calls;
+        g_trace += static_cast<char>('a' + K % 26);
+        return orig(a, b) + 1000;
+    }
+    static bool hook(const GreeneyeHost* host, void* target, const void* code = nullptr, size_t code_size = 0, size_t n = 16) {
+        token = host->token;
+        orig = reinterpret_cast<Fn>(host->hook(static_cast<uint8_t*>(target), reinterpret_cast<void*>(&fn), n,
+                                               static_cast<const uint8_t*>(code), code_size));
+        return orig != nullptr;
+    }
+    static bool redirect(const GreeneyeHost* host, uint8_t* call) {
+        token = host->token;
+        orig = reinterpret_cast<Fn>(host->redirectCall(call, reinterpret_cast<void*>(&fn)));
+        return orig != nullptr;
+    }
+};
+std::string run(uint64_t (*f)(uint64_t, uint64_t), uint64_t expect) {
+    g_trace.clear();
+    const uint64_t got = f(2, 3);
+    return got == expect ? g_trace : "wrong value " + std::to_string(got) + " (want " + std::to_string(expect) + ") " + g_trace;
+}
+
+// The mod's starts are functions of their own: each scenario's are lambdas without captures.
+uint8_t* g_target;  // what the next start hooks or redirects
+uint8_t g_code[48];
+
+// ---------------------------------------------------------------------------------------------------------------------
+void listed_functions() {
+    std::puts("== listed and unlisted functions");
+    g_target = callee(1);
+    gh::Mod a("a");
+    check(a.start([](const GreeneyeHost* h) { return D<0>::hook(h, g_target); }), "a mod hooks a listed function");
+    check(labels(callee(1)) == "wrap:greeneye:a ui.playStateUi", "it is a wrapper, labelled with the function", labels(callee(1)));
+    check(run(g_sites[1], want(1) + 1001) == "a", "the detour runs, then the function");
+    check(row("a", Route::Wrap, callee(1), callee(1)), "recorded as the function", rows("a"));
+    check(kgreeneye::logged("a: hooks and redirected calls: 1 function"), "the start says where its hooks went");
+
+    g_target = callee(2);
+    gh::Mod b("b");
+    check(b.start([](const GreeneyeHost* h) { return D<1>::hook(h, g_target); }), "wrap says no");
+    check(labels(callee(2)) == "greeneye:b chat.chatLogAdd", "the hook is a raw link instead", labels(callee(2)));
+    check(row("b", Route::Link, callee(2), callee(2), "wrap"), "recorded with the reason", rows("b"));
+
+    g_target = callee(3);
+    gh::Mod c("c");
+    check(c.start([](const GreeneyeHost* h) { return D<2>::hook(h, g_target); }), "a mod hooks a function Kiln does not list");
+    check(labels(callee(3)) == "greeneye:c" && run(g_sites[3], want(3) + 1001) == "c", "a raw link", labels(callee(3)));
+    check(row("c", Route::Link, callee(3), callee(3), "lists no"), "recorded with the reason", rows("c"));
+
+    g_placer.use({&g_hooks, &g_gf, nullptr, &names::table()});  // a Kiln without wrap
+    g_target = callee(4);
+    gh::Mod d("d");
+    check(d.start([](const GreeneyeHost* h) { return D<3>::hook(h, g_target); }), "a Kiln without wrap");
+    check(labels(callee(4)) == "greeneye:d ui.drawHud" && row("d", Route::Link, callee(4), callee(4), "no wrap"),
+          "a raw link with the reason", labels(callee(4)) + rows("d"));
+    g_placer.use({&g_hooks, &g_gf, kgreeneye::wrap::find(&g_gf), &names::table()});
+}
+
+void other_modules() {
+    std::puts("== functions of other DLLs");
+    HMODULE dll = GetModuleHandleW(L"hooks_test_dll.dll"), closed = GetModuleHandleW(L"hooks_test_dll2.dll");
+    static uint8_t* plain;
+    static uint8_t* leaf;
+    static uint8_t* inner;
+    static uint8_t* two;
+    static uint8_t* never;
+    plain = reinterpret_cast<uint8_t*>(GetProcAddress(dll, "dll_plain"));
+    leaf = reinterpret_cast<uint8_t*>(GetProcAddress(dll, "dll_leaf"));
+    two = reinterpret_cast<uint8_t*>(GetProcAddress(dll, "dll_two"));
+    never = reinterpret_cast<uint8_t*>(GetProcAddress(dll, "dll_never"));
+    inner = static_cast<uint8_t*>(reinterpret_cast<void* (*)()>(GetProcAddress(dll, "dll_inner_address"))());
+    auto f = [](uint8_t* p) { return reinterpret_cast<Fn>(p); };
+
+    gh::Mod a("dll");
+    check(a.start([](const GreeneyeHost* h) {
+              return D<4>::hook(h, plain) && D<5>::hook(h, leaf) && D<6>::hook(h, inner);
+          }),
+          "a mod hooks three functions of a DLL");
+    check(labels(plain) == "greeneye:dll" && labels(leaf) == "greeneye:dll" && labels(inner) == "greeneye:dll",
+          "all links: with unwind data, an export without, and an unexported one", labels(plain) + "|" + labels(leaf));
+    check(run(f(plain), 3 * 2 + 3 + 1 + 1000) == "e" && run(f(leaf), 3 * 2 + 3 + 2 + 1000) == "f" &&
+              run(f(inner), 3 * 2 + 3 + 3 + 1000) == "g",
+          "each detour runs once, then the DLL's function");
+    bool rows_ok = false;
+    for (const auto& p : places("dll"))
+        rows_ok |= p.route == Route::Foreign && p.module == "hooks_test_dll.dll" && p.at == reinterpret_cast<uintptr_t>(leaf);
+    check(rows_ok && places("dll").size() == 3, "recorded as the other DLL's functions", rows("dll"));
+
+    gh::Mod b("inside");
+    check(b.start([](const GreeneyeHost* h) { return D<7>::hook(h, never + 7, nullptr, 0, 12); }), "a place inside a DLL function");
+    check(labels(never + 7).empty() && row("inside", Route::OwnJump, never + 7, nullptr, "inside a function"),
+          "Greeneye's own jump, with the reason", rows("inside"));
+    check(noted("inside", "greeneye: jump in hooks_test_dll.dll+0x"), "the Gate's note names the DLL");
+
+    static uint8_t* shut;
+    shut = reinterpret_cast<uint8_t*>(GetProcAddress(closed, "dll_plain"));
+    gh::Mod c("shut");
+    check(c.start([](const GreeneyeHost* h) { return D<8>::hook(h, shut); }), "a DLL Kiln does not open");
+    check(row("shut", Route::OwnJump, shut, shut, "does not open") && run(f(shut), 3 * 2 + 3 + 1 + 1000) == "i",
+          "today's own jump, with the reason", rows("shut"));
+
+    // two mods on one export, the first with Greeneye's own jump (its prologue is not provably the game's): newest first
+    const uint8_t own_prologue[] = {0x53, 0x56, 0x57, 0x48, 0x81, 0xEC, 0x80, 0, 0, 0, 0x48, 0x8B, 0xD9, 0x48, 0x8B, 0xF2};
+    std::memcpy(g_code, own_prologue, sizeof own_prologue);  // the same, two movs encoded the other way round
+    gh::Mod first("own"), second("after");
+    check(first.start([](const GreeneyeHost* h) { return D<9>::hook(h, two, g_code, 16); }) &&
+              second.start([](const GreeneyeHost* h) { return D<10>::hook(h, two); }),
+          "two mods hook one export");
+    check(row("own", Route::OwnJump, two, two, "brings its own first instructions") && row("after", Route::Foreign, two, two),
+          "one own jump, one link over it", rows("own") + rows("after"));
+    check(run(f(two), 3 * 2 + 3 + 4 + 2000) == "kj", "both run, the newer first", g_trace);
+}
+
+void three_on_one() {
+    std::puts("== three mods on one function, mixed kinds");
+    static uint8_t other[16];
+    std::memcpy(other, callee(5), 16);
+    other[11] = 0x8B, other[12] = 0xD9;  // mov rbx, rcx encoded the other way round: not provably the same
+    g_target = callee(5);
+    std::memcpy(g_code, other, 16);
+    g_owners["t3"] = kNoWrapOwner;
+    gh::Mod one("t1"), two("t2"), three("t3");
+    check(one.start([](const GreeneyeHost* h) { return D<11>::hook(h, g_target, g_code, 16); }) &&
+              two.start([](const GreeneyeHost* h) { return D<12>::hook(h, g_target); }) &&
+              three.start([](const GreeneyeHost* h) { return D<13>::hook(h, g_target); }),
+          "three mods hook one function");
+    check(row("t1", Route::OwnJump, g_target, g_target, "brings its own") && row("t2", Route::Wrap, g_target, g_target) &&
+              row("t3", Route::Link, g_target, g_target, "wrap"),
+          "an own jump, a wrapper and a raw link", rows("t1") + rows("t2") + rows("t3"));
+    check(labels(g_target) == "greeneye:t3 ui.drawWorld,wrap:greeneye:t2 ui.drawWorld", "wrapper and link in one chain",
+          labels(g_target));
+    check(run(g_sites[5], want(5) + 3001) == "nml", "newest first over all three", g_trace);
+}
+
+void redirected() {
+    std::puts("== redirected calls");
+    static uint8_t* call[32];
+    uint8_t* target[32] = {};  // on the stack: a function's address kept in static memory counts as a pointer to it
+    for (int k : {6, 7, 10, 11, 12, 13, 14, 15, 16}) call[k] = site_call(k), target[k] = callee(k);
+    const uint8_t e8 = *call[6];
+    uint32_t before;
+    std::memcpy(&before, call[6] + 1, 4);
+
+    gh::Mod whole("whole");
+    check(whole.start([](const GreeneyeHost* h) { return D<6>::redirect(h, call[6]) && D<7>::redirect(h, call[7]); }),
+          "a mod redirects the only calls of two listed functions");
+    uint32_t after;
+    std::memcpy(&after, call[6] + 1, 4);
+    check(*call[6] == e8 && after == before && labels(target[6]) == "wrap:greeneye:whole vfx.fxUpdate",
+          "the call stays as it is: the function is wrapped", labels(target[6]));
+    check(labels(target[7]) == "greeneye:whole rules.glideStep", "without a hooking mode: a link", labels(target[7]));
+    check(run(g_sites[6], want(6) + 1001) == "g", "the call runs the detour once");
+    check(run(reinterpret_cast<Fn>(target[6]), want(6) + 1000) == "g", "so does any other way into the function");
+    check(row("whole", Route::Wrap, call[6], target[6], "", true) && row("whole", Route::Link, call[7], target[7], "without before", true),
+          "recorded as the function, asked for as a call", rows("whole"));
+
+    gh::Mod stays("stays");
+    check(stays.start([](const GreeneyeHost* h) {
+              return D<9>::redirect(h, call[10]) && D<10>::redirect(h, call[11]) && D<11>::redirect(h, call[12]) &&
+                     D<12>::redirect(h, call[13]);
+          }),
+          "calls that may not become a hook");
+    check(labels(target[10]).empty() && labels(target[11]).empty() && labels(target[12]).empty() && labels(target[13]).empty(),
+          "they stay calls");
+    check(row("stays", Route::CallSite, call[10], target[10], "other callers", true), "a second caller", rows("stays"));
+    check(row("stays", Route::CallSite, call[11], target[11], "pointer", true), "a pointer to the function", rows("stays"));
+    check(row("stays", Route::CallSite, call[12], target[12], "not on the list", true), "not on the list", rows("stays"));
+    check(row("stays", Route::CallSite, call[13], target[13], "lists no", true), "not listed", rows("stays"));
+    check(run(g_sites[10], want(10) + 1001) == "j" && run(&site30, want(10) + 1) == "", "only the redirected call runs it");
+    check(noted("stays", "greeneye: call of items.areaDeposit") && noted("stays", "greeneye: call of +0x"),
+          "the Gate's note names the function called");
+
+    // the only call redirected twice in one generation: both on the function, the second runs first
+    gh::Mod twice("twice");
+    check(twice.start([](const GreeneyeHost* h) { return D<13>::redirect(h, call[14]) && D<14>::redirect(h, call[14]); }),
+          "a mod redirects one call twice");
+    check(run(g_sites[14], want(14) + 2001) == "on", "the second runs first", g_trace);
+
+    // a hook on the function and a redirect of its call, in both orders: the newer runs first
+    gh::Mod hooked("hooked"), redirect_late("late");
+    check(hooked.start([](const GreeneyeHost* h) { return D<15>::hook(h, callee(15)); }) &&
+              redirect_late.start([](const GreeneyeHost* h) { return D<16>::redirect(h, call[15]); }),
+          "a hook, then a redirect of the call");
+    check(run(g_sites[15], want(15) + 2001) == "qp", "the redirect, newer, runs first", g_trace);
+    gh::Mod early("early"), hooked_late("hooked-late");
+    check(early.start([](const GreeneyeHost* h) { return D<17>::redirect(h, call[16]); }) &&
+              hooked_late.start([](const GreeneyeHost* h) { return D<18>::hook(h, callee(16)); }),
+          "a redirect, then a hook");
+    check(run(g_sites[16], want(16) + 2001) == "sr", "the hook, newer, runs first", g_trace);
+
+    // a call through a stub keeps being one call, and is named after where the stub goes
+    static uint8_t* via;
+    via = call_in(&site_stub);
+    gh::Mod stub("stub");
+    check(stub.start([](const GreeneyeHost* h) { return D<19>::redirect(h, via); }), "a call that goes through a stub");
+    check(row("stub", Route::CallSite, via, reinterpret_cast<void*>(&game_stub), "lists no", true),
+          "recorded as a call of the stub", rows("stub"));
+    check(noted("stub", "greeneye: call of players.buttonHeld"), "the Gate's note names the function behind the stub");
+    check(run(&site_stub, want(20) + 1001) == "t", "the detour runs, then the function behind the stub", g_trace);
+}
+
+void reload() {
+    std::puts("== a reload keeps, adds and drops places");
+    static uint8_t* kept;
+    static uint8_t* added;
+    static uint8_t* dropped;
+    kept = callee(18);
+    added = callee(19);
+    dropped = site_call(21);
+    gh::Mod r("r");
+    check(r.start([](const GreeneyeHost* h) { return D<20>::hook(h, kept) && D<21>::redirect(h, dropped); }), "generation 1");
+    const std::string links = labels(kept);
+    check(run(g_sites[18], want(18) + 1001) == "u" && run(g_sites[21], want(21) + 1001) == "v", "both run", g_trace);
+    check(r.reload([](const GreeneyeHost* h) { return D<22>::hook(h, kept) && D<23>::hook(h, added); }), "generation 2");
+    check(labels(kept) == links, "the kept place keeps its link", labels(kept));
+    check(run(g_sites[18], want(18) + 1001) == "w" && run(g_sites[19], want(19) + 1001) == "x", "generation 2 runs", g_trace);
+    check(run(g_sites[21], want(21) + 1) == "", "the dropped call passes straight through", g_trace);
+    size_t second = 0, dropped_rows = 0;
+    for (const auto& p : places("r")) {
+        second += p.generation == 2;
+        dropped_rows += p.generation == 2 && p.at == reinterpret_cast<uintptr_t>(dropped);
+    }
+    check(second == 2 && dropped_rows == 0, "generation 2 records its own two places", rows("r"));
+}
+
+void declined() {
+    std::puts("== a declined start");
+    static uint8_t* a;
+    static uint8_t* b;
+    static uint8_t* c;
+    a = callee(22);       // listed: a wrapper
+    b = callee(23);       // unlisted: a link
+    c = site_call(24);    // the only call of a listed one: a wrapper
+    static uint8_t* d;
+    d = site_call(25);    // a call that stays one
+    static uint8_t bytes[4][16];
+    std::memcpy(bytes[0], a, 16), std::memcpy(bytes[1], b, 16), std::memcpy(bytes[2], c, 5), std::memcpy(bytes[3], d, 5);
+    gh::Mod m("declined");
+    check(!m.start([](const GreeneyeHost* h) {
+              D<0>::hook(h, a);
+              D<1>::hook(h, b);
+              D<2>::redirect(h, c);
+              D<3>::redirect(h, d);
+              return false;
+          }),
+          "the start returns false");
+    check(labels(a).empty() && labels(b).empty() && labels(callee(24)).empty(), "nothing of it is left in the chain",
+          labels(a) + labels(b) + labels(callee(24)));
+    check(!std::memcmp(bytes[2], c, 5) && !std::memcmp(bytes[3], d, 5), "no call was changed");
+    check(run(g_sites[22], want(22) + 1) == "" && run(g_sites[24], want(24) + 1) == "" && run(g_sites[25], want(25) + 1) == "",
+          "the game runs as it was");
+    check(places("declined").empty(), "no record", rows("declined"));
+
+    g_owners["dead"] = kDeadOwner;
+    g_target = callee(8);
+    gh::Mod dead("dead");
+    check(!dead.start([](const GreeneyeHost* h) { return D<4>::hook(h, g_target); }), "a mod whose owner is revoked");
+    check(row("dead", Route::Refused, g_target, g_target, "revoked"), "recorded as refused", rows("dead"));
+}
+
+void prologues() {
+    std::puts("== the mod's own first instructions");
+    static uint8_t* t;
+    t = callee(9);
+    gh::Mod live("live");
+    check(live.start([](const GreeneyeHost* h) { return D<5>::hook(h, t, t, 16); }), "the target itself as the prologue");
+    check(row("live", Route::Link, t, t, "lists no") && labels(t) == "greeneye:live", "a link", rows("live"));
+
+    gh::Mod copy("copy");
+    static uint8_t* u;
+    u = callee(17);
+    std::memcpy(g_code, u, 16);
+    check(copy.start([](const GreeneyeHost* h) { return D<6>::hook(h, u, g_code, 16); }), "a copy of the game's bytes");
+    check(row("copy", Route::Link, u, u, "lists no"), "a link", rows("copy"));
+}
+
+void ui_loop() {
+    std::puts("== the adapter's own safe point");
+    hot::InstallSafePoint();
+    check(row("", Route::Link, reinterpret_cast<void*>(&game_ui_loop), reinterpret_cast<void*>(&game_ui_loop), "lists no"),
+          "recorded with no mod's name", rows(""));
+}
+
+// A full registry: Greeneye's own jump, unless Kiln already hooks the function.
+void reserve() {
+    std::puts("== Kiln's own slots");
+    static uint8_t* t;
+    t = callee(26);
+    g_pad_targets = 512 - 64 - static_cast<uint32_t>(chains().size());  // 64 free: fewer than Kiln's reserve
+    gh::Mod full("full");
+    check(full.start([](const GreeneyeHost* h) { return D<7>::hook(h, t); }), "a hook with the registry full");
+    g_pad_targets = 0;
+    check(row("full", Route::OwnJump, t, t, "kept for Kiln"), "Greeneye's own jump", rows("full"));
+    check(noted("full", "greeneye: jump in ui.reserve") && run(g_sites[26], want(26) + 1001) == "h", "noted by name and working",
+          g_trace);
+}
+}  // namespace
+
+// Where a crash happened, for hooks.sh to name.
+LONG WINAPI report_crash(EXCEPTION_POINTERS* e) {
+    static bool once = false;
+    if (once || e->ExceptionRecord->ExceptionCode == 0x40010006) return EXCEPTION_CONTINUE_SEARCH;
+    once = true;
+    std::printf("crash %08lx at %p rsp %p rax %p rcx %p\n", e->ExceptionRecord->ExceptionCode,
+                e->ExceptionRecord->ExceptionAddress, reinterpret_cast<void*>(e->ContextRecord->Rsp),
+                reinterpret_cast<void*>(e->ContextRecord->Rax), reinterpret_cast<void*>(e->ContextRecord->Rcx));
+    void* frames[24];
+    const USHORT n = CaptureStackBackTrace(0, 24, frames, nullptr);
+    for (USHORT i = 0; i < n; ++i) std::printf("frame %p\n", frames[i]);
+    std::fflush(stdout);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+int main() {
+    AddVectoredExceptionHandler(1, &report_crash);
+    g_gf.header.size = sizeof g_gf;
+    g_gf.count = &gf_count;
+    g_gf.at = &gf_at;
+    g_gf.unsubscribe = &gf_unsubscribe;
+    g_gf.wrap = &gf_wrap;
+    g_hooks.header = {sizeof(KilnHooksApi), KILN_HOOKS_VERSION};
+    g_hooks.raw_detour = &t_raw_detour;
+    g_hooks.revoke = &t_revoke;
+    g_hooks.stats = &t_stats;
+    g_hooks.code_state = &t_code_state;
+    g_hooks.open_module = &t_open_module;
+    if (!LoadLibraryW(L"hooks_test_dll.dll") || !LoadLibraryW(L"hooks_test_dll2.dll")) return std::puts("FAIL no DLLs"), 1;
+
+    // Kiln's list: the functions come from their calls, so that the list itself names none of them by pointer in the exe.
+    listed() = {{"ui.playStateUi", reinterpret_cast<uintptr_t>(callee(1)), kHookable},
+                {"chat.chatLogAdd", reinterpret_cast<uintptr_t>(callee(2)), kHookable},
+                {"ui.drawHud", reinterpret_cast<uintptr_t>(callee(4)), kHookable},
+                {"ui.drawWorld", reinterpret_cast<uintptr_t>(callee(5)), kHookable},
+                {"vfx.fxUpdate", reinterpret_cast<uintptr_t>(callee(6)), kHookable},
+                {"rules.glideStep", reinterpret_cast<uintptr_t>(callee(7)), KILN_GF_MODE_OBSERVE},
+                {"items.areaDeposit", reinterpret_cast<uintptr_t>(callee(10)), 0},
+                {"creatureFlight.flyingStep", reinterpret_cast<uintptr_t>(callee(11)), 0},
+                {"ui.modeless", reinterpret_cast<uintptr_t>(callee(12)), 0},
+                {"players.outsideZoneTick", reinterpret_cast<uintptr_t>(callee(14)), kHookable},
+                {"ui.mapMarkerMenu", reinterpret_cast<uintptr_t>(callee(15)), kHookable},
+                {"world.shroudClear", reinterpret_cast<uintptr_t>(callee(16)), kHookable},
+                {"players.buttonHeld", reinterpret_cast<uintptr_t>(callee(20)), kHookable},
+                {"ui.wrapped", reinterpret_cast<uintptr_t>(callee(22)), kHookable},
+                {"players.equipmentVisibility", reinterpret_cast<uintptr_t>(callee(24)), kHookable},
+                {"ui.reserve", reinterpret_cast<uintptr_t>(callee(26)), 0}};
+    names::table().read(&g_gf);
+    g_placer.use({&g_hooks, &g_gf, kgreeneye::wrap::find(&g_gf), &names::table()});
+
+    hot::Init(kGreeneyeClient, L"", true, nullptr, 0);
+    static const hot::ChainFns fns{&chain_place, &chain_remove};
+    hot::SetChain(&fns);
+    hot::SetNote(&note);
+    hot::g_starting = false;  // every scenario's mods start before the reload watcher would
+
+    listed_functions();
+    other_modules();
+    three_on_one();
+    redirected();
+    reload();
+    declined();
+    prologues();
+    ui_loop();
+    reserve();
+    check(g_pointer != nullptr, "game11's pointer stays");
+    std::printf("hooks_hot_test: %d passed, %d failed\n", g_pass, g_fail);
+    std::fflush(stdout);
+    return g_fail ? 1 : 0;
+}
