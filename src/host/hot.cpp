@@ -737,6 +737,8 @@ Generation* Load(Mod& mod, std::string& why)
     h.redirectCall = &RedirectCall;
     h.poll = &Poll;
     h.keep = &Keep;
+    static const std::string name = std::string("Greeneye Adapter ") + kgreeneye::kPluginVersion + " (Kiln)";
+    h.loader = name.c_str();
     Generation* raw = g.get();
     EnterCriticalSection(&g_pendingLock);
     mod.generations.push_back(std::move(g)); // retained even if it never starts

@@ -21,6 +21,7 @@
 #include "compat/gate_owner.h"
 #include "host/bridge.h"
 #include "host/chain_place.h"
+#include "host/crash_guard.h"
 #include "host/greeneye_internal.h"
 #include "host/greeneye_json.h"
 #include "kiln/names.h"
@@ -42,6 +43,8 @@ std::string g_idle;  // why the adapter starts nothing; empty = it hosts the mod
 
 std::mutex g_file_mu;
 FILE* g_file = nullptr;  // logs/greeneye-loader.log, as Greeneye Loader and kiln-greeneye write it
+fs::path g_log_file;     // its path; empty = it could not be rolled over and grows until the next start
+CrashGuard g_guard;
 
 std::mutex g_mod_ids_mu;
 std::vector<std::string> g_mod_ids;  // by ModInfo.index
@@ -110,6 +113,19 @@ bool (*kiln_code_reader())(uintptr_t, void*, size_t) {
 }
 
 // ---- log and status ----
+// A long session keeps its last 10 to 20 MB: the full file becomes greeneye-loader.old.log (Greeneye Loader 1.2.3: a server
+// mod that logged every tick left 503 MB). Under g_file_mu.
+void roll_log() {
+    constexpr long long kFull = 10ll * 1024 * 1024;
+    if (g_log_file.empty() || _ftelli64(g_file) <= kFull) return;
+    const fs::path old = g_log_file.parent_path() / L"greeneye-loader.old.log";
+    std::fclose(g_file);
+    const bool moved = MoveFileExW(g_log_file.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    g_file = _wfsopen(g_log_file.c_str(), moved ? L"w" : L"a", _SH_DENYWR);
+    if (g_file && moved) std::fputs("[log continued: the earlier part is in greeneye-loader.old.log]\n", g_file);
+    if (!moved) g_log_file.clear();
+}
+
 void file_line(const std::string& text) {
     std::lock_guard lock(g_file_mu);
     if (!g_file) return;
@@ -117,6 +133,7 @@ void file_line(const std::string& text) {
     GetLocalTime(&t);
     std::fprintf(g_file, "[%02d:%02d:%02d.%03d] %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, text.c_str());
     std::fflush(g_file);
+    roll_log();
 }
 
 std::wstring with_slash(fs::path p) {
@@ -277,7 +294,8 @@ void start() {
     }
     {
         std::lock_guard lock(g_file_mu);
-        g_file = _wfsopen((H.path(KILN_PATH_LOGS) / L"greeneye-loader.log").c_str(), L"w", _SH_DENYWR);
+        g_log_file = H.path(KILN_PATH_LOGS) / L"greeneye-loader.log";
+        g_file = _wfsopen(g_log_file.c_str(), L"w", _SH_DENYWR);
     }
     g_hot = kcompat::exists(folder / L"hotreload.enable");
     Log("Greeneye Adapter %s (GreeneyeHost API %u, as Greeneye Loader %s) on %s: %s; %zu mod(s)%s", kPluginVersion,
@@ -295,8 +313,18 @@ void start() {
     hot::SetRevoke(&revoke_generation);
     hot::SetRetry(&retry_idle);
 
+    if (const std::string id = g_guard.init(g_state); !id.empty())
+        Log("%s was starting when the game last closed without warning; it is left out until its DLL changes", id.c_str());
     size_t started = 0;
     for (auto& e : g_entries) {
+        bool changed = false;
+        if (e.status == "candidate" && g_guard.skip(e.id, e.dll, &changed)) {
+            e.status = "failed";
+            e.reason = "it closed the game while starting, and its DLL hasn't changed since; to try it again, update it or delete " +
+                       path_utf8(g_guard.list_file());
+        } else if (changed) {
+            Log("%s has changed since it closed the game while starting, so it starts again", e.id.c_str());
+        }
         if (e.status != "candidate") {
             Log("%s %s: %s", e.name.c_str(), e.version.c_str(), e.reason.c_str());
             continue;
@@ -313,7 +341,9 @@ void start() {
             g_mod_ids.push_back(e.id);
         }
         bool ok = false;
+        g_guard.begin(e.id, e.dll);
         const std::string line = hot::StartMod(m, &ok);
+        g_guard.end();
         e.status = ok ? "started" : "failed";
         if (!ok) e.reason = line;
         started += ok;

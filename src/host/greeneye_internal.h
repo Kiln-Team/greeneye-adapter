@@ -19,7 +19,7 @@ namespace kgreeneye {
 constexpr const char* kPluginId = "greeneye-adapter";
 constexpr const char* kPluginVersion = "0.1.0";
 // The Greeneye Loader release whose API (and behaviour) this plugin reproduces.
-constexpr const char* kUpstreamVersion = "1.2.2";
+constexpr const char* kUpstreamVersion = "1.2.4";
 
 void Log(const char* fmt, ...);                         // [greeneye] ... in kiln.log (and logs/greeneye-loader.log)
 void ModLog(size_t index, const char* line);            // [greeneye:<id>] ... for the mod at that index
