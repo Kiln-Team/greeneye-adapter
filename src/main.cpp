@@ -26,6 +26,7 @@
 #include "kiln/names.h"
 #include "kiln/place.h"
 #include "kiln_greeneye.h"
+#include "kiln_hook.hpp"
 #include "kiln_native.h"
 
 namespace kgreeneye {
