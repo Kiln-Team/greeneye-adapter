@@ -547,7 +547,8 @@
    },
    "writes": [
     "draw order"
-   ]
+   ],
+   "own": "the calls that end a see-through area and a clipped area are among those without a name in Kiln"
   },
   {
    "what": "Asks the server, measures the ground and reads quests, lore and your explored map",
