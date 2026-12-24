@@ -58,8 +58,7 @@
    "kinds": {
     "call": 3,
     "redirect": 1,
-    "state-read": 1,
-    "state-write": 1
+    "state-read": 1
    }
   },
   {
@@ -152,7 +151,7 @@
    "writes": [
     "the menu's commands"
    ],
-   "own": "the game's menu takes these commands only this way; the password never goes through the adapter's log or report"
+   "own": "the game's menu takes them no other way. The password is never in the adapter's log or report"
   },
   {
    "what": "Loads your last world",
@@ -166,7 +165,7 @@
    "own": "Kiln has no name for starting a world from the menu"
   },
   {
-   "what": "Its words in your language, and the game's error window answered for a local test bridge",
+   "what": "Its words in your language; it sees when the game's error window opens",
    "side": "client",
    "functions": [
     {
@@ -182,9 +181,8 @@
      "how": "called"
     }
    ],
-   "unnamed": 1,
    "kinds": {
-    "call": 3,
+    "call": 2,
     "hook": 1
    }
   },
@@ -210,20 +208,15 @@
    "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
    "side": "both",
    "shared": true,
-   "unnamed": 2,
    "kinds": {
-    "hook": 1,
-    "lookup": 2,
-    "redirect": 1
+    "lookup": 2
    }
   },
   {
    "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
    "side": "both",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "call": 1,
     "key": 2,
     "kiln": 3,
     "save": 2,

@@ -8,6 +8,10 @@
   {
    "name": "key hints",
    "side": "client"
+  },
+  {
+   "name": "the text chat switch",
+   "side": "both"
   }
  ],
  "features": [
@@ -203,11 +207,8 @@
    "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
    "side": "both",
    "shared": true,
-   "unnamed": 2,
    "kinds": {
-    "hook": 1,
-    "lookup": 2,
-    "redirect": 1
+    "lookup": 2
    }
   },
   {
@@ -234,15 +235,16 @@
     "lookup": 1,
     "state-read": 1,
     "state-write": 1
-   }
+   },
+   "writes": [
+    "the text chat switch"
+   ]
   },
   {
    "what": "Keys and controller buttons you can rebind, hidden from the game while the mod uses them",
    "side": "client",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "hook": 1,
     "key": 2,
     "pad": 1,
     "setting": 1,
@@ -253,9 +255,7 @@
    "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
    "side": "both",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "call": 1,
     "key": 2,
     "kiln": 3,
     "save": 2,
@@ -281,7 +281,10 @@
     "state-write": 1,
     "ui": 1
    },
-   "draws": true
+   "draws": true,
+   "writes": [
+    "key hints"
+   ]
   },
   {
    "what": "Makes the game do what its menus would (send chat, move items, open screens)",

@@ -31,7 +31,7 @@ Watch g_watch;
 std::array<Who, kWatched> g_who;
 HMODULE g_self = nullptr;
 BOOLEAN(NTAPI* g_shutting_down)() = nullptr;
-uint8_t* (*g_find)(const char*, void*) = nullptr;  // the loader's host->find and host->read
+uint8_t* (*g_find)(const char*, void*) = nullptr;  // the loader's host->find and host->read: set at the first mod, then only read
 void (*g_read)(const void*, void*, size_t) = nullptr;
 
 // At the game's exit the loader lock is held and other threads are gone, maybe with a lock of ours or Kiln's: only pass through.
@@ -51,18 +51,47 @@ void changed(const patches::Change& c) {
 
 void unwatched(int mod) {
     const Who& who = g_who[static_cast<size_t>(mod)];
-    record::noted(who.id, who.generation.load(), "opened a large part of the game's code for writing; changes there are not listed");
+    record::noted(who.id, who.generation.load(), "opened a large part of the game's code for writing; not every change there is listed");
 }
 
 // --- what the bound functions do ----------------------------------------------------------------
 
+// Threads the calling one has suspended and not let go. While there are any, nothing here may wait for a lock or ask for
+// memory (patches.h, hold).
+thread_local unsigned t_stopped = 0;
+
+bool opening(int mod, uintptr_t at, size_t n, patches::Step what) {
+    if (!t_stopped) return patches::opening(mod, at, n);
+    patches::hold(mod, at, n, what);
+    return false;
+}
+
+void touched(int mod, uintptr_t at, size_t n, bool keep) {
+    if (t_stopped) patches::hold(mod, at, n, keep ? patches::Step::Touched : patches::Step::Closed);
+    else patches::touched(mod, at, n, keep);
+}
+
+DWORD WINAPI Suspend(HANDLE thread) {
+    const DWORD before = SuspendThread(thread);
+    if (before != static_cast<DWORD>(-1)) ++t_stopped;
+    return before;
+}
+
+DWORD WINAPI Resume(HANDLE thread) {
+    const DWORD before = ResumeThread(thread);
+    const DWORD error = GetLastError();
+    if (before && before != static_cast<DWORD>(-1) && t_stopped && !--t_stopped) patches::release();
+    SetLastError(error);
+    return before;
+}
+
 BOOL protect(int mod, HANDLE process, LPVOID at, SIZE_T n, DWORD how, PDWORD old) {
     const bool watch = own_process(process) && watching();
     const auto a = reinterpret_cast<uintptr_t>(at);
-    if (watch && patches::writable(how)) patches::opening(mod, a, n);
+    if (watch && patches::writable(how)) opening(mod, a, n, patches::Step::Opening);
     const BOOL ok = VirtualProtectEx(process, at, n, how, old);
     const DWORD error = GetLastError();
-    if (watch && n) patches::touched(mod, a, n, ok && patches::writable(how));
+    if (watch && n) touched(mod, a, n, ok && patches::writable(how));
     SetLastError(error);
     return ok;
 }
@@ -70,10 +99,10 @@ BOOL protect(int mod, HANDLE process, LPVOID at, SIZE_T n, DWORD how, PDWORD old
 BOOL write(int mod, HANDLE process, LPVOID at, LPCVOID from, SIZE_T n, SIZE_T* written) {
     const bool watch = own_process(process) && watching();
     const auto a = reinterpret_cast<uintptr_t>(at);
-    const bool open = watch && patches::opening(mod, a, n);
+    const bool open = watch && opening(mod, a, n, patches::Step::Writing);
     const BOOL ok = WriteProcessMemory(process, at, from, n, written);
     const DWORD error = GetLastError();
-    if (watch && n) patches::touched(mod, a, n, open);
+    if (watch && n && !t_stopped) touched(mod, a, n, open);  // else a part of the held step
     SetLastError(error);
     return ok;
 }
@@ -82,19 +111,19 @@ BOOL flush(int mod, HANDLE process, LPCVOID at, SIZE_T n) {
     const BOOL ok = FlushInstructionCache(process, at, n);
     const DWORD error = GetLastError();
     if (own_process(process) && watching() && (!at || n))
-        patches::touched(mod, reinterpret_cast<uintptr_t>(at), at ? n : 0, true);
+        touched(mod, reinterpret_cast<uintptr_t>(at), at ? n : 0, true);
     SetLastError(error);
     return ok;
 }
 
 void listens(size_t mod) {
     const DWORD error = GetLastError();
-    if (watching()) record::noted(g_who[mod].id, g_who[mod].generation.load(), kListens);
+    if (watching() && !t_stopped) record::noted(g_who[mod].id, g_who[mod].generation.load(), kListens);
     SetLastError(error);
 }
 
 // host->find and host->read, noted: patterns, and calls read out of the code. Nothing read from data is looked at.
-bool room(size_t mod) { return g_who[mod].noted.load(std::memory_order_relaxed) < kNotedReads; }
+bool room(size_t mod) { return !t_stopped && g_who[mod].noted.load(std::memory_order_relaxed) < kNotedReads; }
 
 bool in_text(uintptr_t at, size_t n) {
     return at >= g_watch.text && g_watch.text_size >= n && at - g_watch.text <= g_watch.text_size - n;
@@ -107,6 +136,7 @@ void note_find(size_t mod, const char* pattern, const uint8_t* found) {
 }
 
 void note_read(size_t mod, const void* p, const void* out, size_t n) {
+    if (!room(mod)) return;
     uintptr_t at = reinterpret_cast<uintptr_t>(p);
     uint8_t call[5] = {};
     if (n >= 5 && in_text(at, 5)) {
@@ -118,7 +148,7 @@ void note_read(size_t mod, const void* p, const void* out, size_t n) {
     } else {
         return;
     }
-    if ((call[0] != 0xE8 && call[0] != 0xE9) || !room(mod)) return;
+    if (call[0] != 0xE8 && call[0] != 0xE9) return;
     g_who[mod].noted.fetch_add(1, std::memory_order_relaxed);
     record::read_code(g_who[mod].id, g_who[mod].generation.load(), at, call, 5);
 }
@@ -215,6 +245,8 @@ void* ours(const std::string& name, const Table* t) {
     if (name == "VirtualProtectEx") return t->protectEx;
     if (name == "WriteProcessMemory") return t->write;
     if (name == "FlushInstructionCache") return t->flush;
+    if (name == "SuspendThread") return p(&Suspend);
+    if (name == "ResumeThread") return p(&Resume);
     if (name == "SetWindowsHookExA") return t->hookA;
     if (name == "SetWindowsHookExW") return t->hookW;
     if (name == "SetWindowLongPtrA") return t->longA;
@@ -279,8 +311,7 @@ void loaded(const Loaded& mod) {
                 who.generation.store(mod.generation);
                 who.noted.store(0);
                 t = &g_tables[mod.index];
-                g_find = *mod.find;
-                g_read = *mod.read;
+                if (!g_find) g_find = *mod.find, g_read = *mod.read;
                 *mod.find = t->find;
                 *mod.read = t->read;
             }

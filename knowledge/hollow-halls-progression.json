@@ -172,7 +172,7 @@
     },
     {
      "id": "world.playerSystem",
-     "how": "one call redirected"
+     "how": "a call inside it redirected"
     },
     {
      "id": "world.readOther",
@@ -200,7 +200,7 @@
     },
     {
      "id": "world.guardedTeleportUpdate",
-     "how": "one call redirected"
+     "how": "a call inside it redirected"
     },
     {
      "id": "world.markWritten",
@@ -224,7 +224,7 @@
    "writes": [
     "the teleport target"
    ],
-   "own": "Kiln's teleport moves a player at once; this waits for the ground"
+   "own": "Kiln's teleport moves a player at once, this waits for the ground"
   },
   {
    "what": "A warning before the game's hit pool fills up",
@@ -236,10 +236,7 @@
   {
    "what": "Developer tools in test builds",
    "side": "server",
-   "unnamed": 1,
-   "kinds": {
-    "redirect": 1
-   }
+   "kinds": {}
   },
   {
    "what": "Runs under the loader, with hot reload, its own log and state kept across reloads",
@@ -255,20 +252,15 @@
    "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
    "side": "both",
    "shared": true,
-   "unnamed": 2,
    "kinds": {
-    "hook": 1,
-    "lookup": 2,
-    "redirect": 1
+    "lookup": 2
    }
   },
   {
    "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
    "side": "both",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "call": 1,
     "key": 2,
     "kiln": 3,
     "save": 2,

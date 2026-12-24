@@ -24,6 +24,10 @@
   {
    "name": "steering",
    "side": "client"
+  },
+  {
+   "name": "key hints",
+   "side": "client"
   }
  ],
  "features": [
@@ -47,10 +51,7 @@
   {
    "what": "A shockwave knocks enemies back when you land like a hero",
    "side": "both",
-   "unnamed": 1,
-   "kinds": {
-    "call": 1
-   },
+   "kinds": {},
    "own": "the mod's companion plays the effect and the explosion through Kiln's own service"
   },
   {
@@ -116,7 +117,7 @@
    "own": "Kiln has no field for the jump counter and the updraft flag"
   },
   {
-   "what": "A longer countdown above the world border and one look at every player per tick",
+   "what": "A longer countdown above the world border",
    "side": "both",
    "functions": [
     {
@@ -434,20 +435,15 @@
    "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
    "side": "both",
    "shared": true,
-   "unnamed": 2,
    "kinds": {
-    "hook": 1,
-    "lookup": 2,
-    "redirect": 1
+    "lookup": 2
    }
   },
   {
    "what": "Keys and controller buttons you can rebind, hidden from the game while the mod uses them",
    "side": "client",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "hook": 1,
     "key": 2,
     "pad": 1,
     "setting": 1,
@@ -458,9 +454,7 @@
    "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
    "side": "both",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "call": 1,
     "key": 2,
     "kiln": 3,
     "save": 2,
@@ -486,7 +480,10 @@
     "state-write": 1,
     "ui": 1
    },
-   "draws": true
+   "draws": true,
+   "writes": [
+    "key hints"
+   ]
   },
   {
    "what": "Follows the keys and buttons you set in the game",
@@ -503,7 +500,6 @@
    "kinds": {
     "lookup": 1,
     "state-read": 1,
-    "state-write": 1,
     "ui": 2
    },
    "draws": true

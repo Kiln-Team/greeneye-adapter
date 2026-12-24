@@ -74,12 +74,12 @@ KilnOwner gate_owner_of(const std::string& id) {
     return it->second;
 }
 
-void note_jump(const std::string& id, uintptr_t at, const uint8_t* before, const uint8_t* after, size_t n, const char* source) {
+// Bytes of the game's code that `id` or the adapter for it wrote, as `id`'s in the Gate. The owner they are noted for; 0: none.
+KilnOwner note_code(const std::string& id, uintptr_t at, const uint8_t* before, const uint8_t* after, size_t n, const char* source) {
     static const KilnHooksApi* const hooks = kcompat::gate::hooks_with_note(H.api);
-    if (const KilnOwner o = hooks ? gate_owner_of(id) : 0) {
-        kcompat::gate::note_write(hooks, o, at, before, after, n, KILN_GATE_REMOVAL_KEEP, source);
-        kcompat::gf::log_overlap_if_registered(H.api, o, g_gf, "greeneye", at, id.c_str());
-    }
+    const KilnOwner o = hooks ? gate_owner_of(id) : 0;
+    if (o) kcompat::gate::note_write(hooks, o, at, before, after, n, KILN_GATE_REMOVAL_KEEP, source);
+    return o;
 }
 
 place::Placer g_placer;  // hooks and wraps, over kiln/place.h
@@ -189,7 +189,9 @@ void write_status() {
     // The file kiln-greeneye writes is what the launcher and the in-game Mods page read. While another host runs the mods it
     // stays that host's, and the adapter's own file says why it does nothing.
     const auto file = g_state / (g_idle.empty() ? L"greeneye.json" : L"greeneye-adapter.json");
-    if (!kcompat::write_file_atomic(file, doc.dump(2) + "\n")) Log("cannot write %s", path_utf8(file).c_str());
+    // A mod.json that is not UTF-8 must not stop the start.
+    const std::string text = doc.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
+    if (!kcompat::write_file_atomic(file, text)) Log("cannot write %s", path_utf8(file).c_str());
 }
 
 // ---- what each mod does (imports/, report/) ----
@@ -198,12 +200,14 @@ void hook_written(const std::string& id, uintptr_t at, const uint8_t* before, co
                   const char* source) {
     patches::ours(at, n);
     report::wrote(at, before, n);
-    note_jump(id, at, before, after, n, source);
+    if (const KilnOwner o = note_code(id, at, before, after, n, source))
+        kcompat::gf::log_overlap_if_registered(H.api, o, g_gf, "greeneye", at, id.c_str());
 }
 
-// A change a mod made to the game's code by itself: into Kiln's Gate as the mod's, and into the record.
+// A change a mod made to the game's code by itself: into Kiln's Gate as the mod's, and into the record. Not into the log: a
+// mod may switch the same bytes back and forth all day.
 void code_changed(const std::string& id, unsigned generation, const patches::Change& c) {
-    note_jump(id, c.at, c.before.data(), c.after.data(), c.before.size(), "greeneye: code change");
+    note_code(id, c.at, c.before.data(), c.after.data(), c.before.size(), "greeneye: code change");
     report::wrote(c.at, c.before.data(), c.before.size());
     record::Place p;
     p.mod = id;
@@ -263,7 +267,10 @@ void start_report() {
     source.file = g_state / L"greeneye-adapter.json";
     source.server = g_side == KILN_SIDE_SERVER;
     source.adapter = kPluginVersion;
+    source.reloads = g_hot;
     source.mods = &report_mods;
+    // kiln-greeneye writes its file again when Kiln unloads it. Nothing unloads a native mod, so each reload does it.
+    source.reloaded = &write_status;
     source.log = [](const std::string& line) { Log("%s", line.c_str()); };
     report::start(source);
 }
@@ -353,16 +360,25 @@ std::string take_claim() {
                : "Greeneye Loader runs in this process and starts the Greeneye mods";
 }
 
+// The crash guard's mark, for as long as a mod starts; an exception on the way out is no crash of the mod's.
+struct Starting {
+    explicit Starting(const Entry& e) { g_guard.begin(e.id, e.dll); }
+    ~Starting() { g_guard.end(); }
+    Starting(const Starting&) = delete;
+    Starting& operator=(const Starting&) = delete;
+};
+
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { hot::PollFromKiln(); }
 
-void start() {
+void start(bool hooks) {
     const fs::path game = H.path(KILN_PATH_GAME);
     const fs::path folder = game / L"greeneye";
     g_state = H.state_dir();
     std::error_code ec;
     fs::create_directories(H.path(KILN_PATH_LOGS), ec);
+    fs::create_directories(g_state, ec);  // the crash guard writes there before anything else does
 
-    g_idle = take_claim();
+    g_idle = hooks ? take_claim() : "Kiln hooks nothing in this start (safe idle)";
     if (!g_idle.empty()) {
         H.logf(KILN_LOG_WARN, "Greeneye Adapter %s starts nothing: %s", kPluginVersion, g_idle.c_str());
         write_status();
@@ -373,6 +389,7 @@ void start() {
     if (g_entries.empty()) {
         Log("Greeneye Adapter %s: no Greeneye mods (%s)", kPluginVersion, plan.note.c_str());
         write_status();
+        start_report();  // so that no report of an earlier start stays
         return;
     }
     {
@@ -426,9 +443,11 @@ void start() {
             g_mod_ids.push_back(e.id);
         }
         bool ok = false;
-        g_guard.begin(e.id, e.dll);
-        const std::string line = hot::StartMod(m, &ok);
-        g_guard.end();
+        std::string line;
+        {
+            const Starting guarded(e);
+            line = hot::StartMod(m, &ok);
+        }
         imports::settle(m.index);  // code it opened while starting and left open
         e.status = ok ? "started" : "failed";
         if (!ok) e.reason = line;
@@ -491,10 +510,10 @@ extern "C" __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNative
         H.log(KILN_LOG_WARN, "Greeneye Adapter needs a newer Kiln");
         return KILN_NATIVE_INIT_UNSUPPORTED;
     }
-    if (!ctx->hooks_enabled) {
-        H.log(KILN_LOG_WARN, "Greeneye Adapter starts nothing: Kiln hooks nothing in this start (safe idle)");
-        return KILN_NATIVE_INIT_OK;
+    try {
+        start(ctx->hooks_enabled != 0);
+    } catch (const std::exception& e) {
+        H.logf(KILN_LOG_ERROR, "Greeneye Adapter stopped its start: %s", e.what());  // what has started runs on
     }
-    start();
     return KILN_NATIVE_INIT_OK;
 }

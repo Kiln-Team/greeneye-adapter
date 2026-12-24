@@ -299,7 +299,8 @@ std::string line(const json& mod) {
         text += "; " + std::to_string(n) + (n == 1 ? " code patch" : " code patches");
     if (refused) text += "; " + std::to_string(refused) + " refused";
     if (std::vector<std::string> names = mod.value("writes", std::vector<std::string>()); !names.empty())
-        text += "; writes " + list(names, " and ") + " itself";
+        text += (mod.value("sameVersion", false) ? "; writes " : "; version " + mod.value("readVersion", std::string()) + " writes ") +
+                list(names, " and ") + " itself";
     return text;
 }
 

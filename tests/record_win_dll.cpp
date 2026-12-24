@@ -5,6 +5,23 @@
 #include <cstddef>
 #include <cstdint>
 
+// Writes a byte of code with `thread` stopped, as The Worst Map Mod does with all of them.
+extern "C" __declspec(dllexport) bool mod_stopped(HANDLE thread, uint8_t* at) {
+    if (SuspendThread(thread) == static_cast<DWORD>(-1)) return false;
+    CONTEXT context{};
+    context.ContextFlags = CONTEXT_CONTROL;
+    GetThreadContext(thread, &context);  // waits until it has stopped
+    DWORD old = 0;
+    const bool open = VirtualProtect(at, 1, PAGE_EXECUTE_READWRITE, &old);
+    if (open) {
+        *static_cast<volatile uint8_t*>(at) = static_cast<uint8_t>(~*at);
+        FlushInstructionCache(GetCurrentProcess(), at, 1);
+        VirtualProtect(at, 1, old, &old);
+    }
+    ResumeThread(thread);
+    return open;
+}
+
 // Writes a byte of `inside` with the protection changed around it, one of `whole` through WriteProcessMemory, takes over
 // the window procedure (of no window), looks a pattern up, reads the call at `call_site` and asks for the bridge's module.
 extern "C" __declspec(dllexport) HMODULE mod_run(uint8_t* inside, uint8_t* whole, const void* call_site,

@@ -36,7 +36,7 @@
     },
     {
      "id": "world.guardedTeleportUpdate",
-     "how": "one call redirected"
+     "how": "a call inside it redirected"
     },
     {
      "id": "world.notifyTeleport",
@@ -48,7 +48,7 @@
     },
     {
      "id": "world.playerSystem",
-     "how": "one call redirected"
+     "how": "a call inside it redirected"
     },
     {
      "id": "world.queuePush",
@@ -70,7 +70,7 @@
    "writes": [
     "the teleport target"
    ],
-   "own": "the game's teleport component is filled by the mod; Kiln's teleport moves at once"
+   "own": "Kiln's teleport moves a player at once, this waits for the far side"
   },
   {
    "what": "Portals and travel are shared between players, also with text chat off",
@@ -104,10 +104,6 @@
      "how": "hooked"
     },
     {
-     "id": "spawn.destroyEntity",
-     "how": "hooked"
-    },
-    {
      "id": "world.despawnGather",
      "how": "hooked"
     },
@@ -125,7 +121,7 @@
     }
    ],
    "kinds": {
-    "hook": 5,
+    "hook": 4,
     "state-read": 1,
     "state-write": 1
    },
@@ -478,10 +474,8 @@
   {
    "what": "The view from home is kept on disk; other mods can show the portals; settings in Kiln",
    "side": "both",
-   "unnamed": 1,
    "kinds": {
     "kiln": 1,
-    "patch": 1,
     "save": 1,
     "setting": 1,
     "state-read": 1,
@@ -504,20 +498,15 @@
    "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
    "side": "both",
    "shared": true,
-   "unnamed": 2,
    "kinds": {
-    "hook": 1,
-    "lookup": 2,
-    "redirect": 1
+    "lookup": 2
    }
   },
   {
    "what": "Keys and controller buttons you can rebind, hidden from the game while the mod uses them",
    "side": "client",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "hook": 1,
     "key": 2,
     "pad": 1,
     "setting": 1,
@@ -528,9 +517,7 @@
    "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
    "side": "both",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "call": 1,
     "key": 2,
     "kiln": 3,
     "save": 2,
@@ -562,7 +549,6 @@
    "kinds": {
     "lookup": 1,
     "state-read": 1,
-    "state-write": 1,
     "ui": 2
    },
    "draws": true

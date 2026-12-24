@@ -6,10 +6,6 @@
  "side": "both",
  "writes": [
   {
-   "name": "loot lists",
-   "side": "both"
-  },
-  {
    "name": "salvage requests",
    "side": "both"
   },
@@ -74,20 +70,15 @@
    "kinds": {
     "call": 4,
     "hook": 1,
-    "state-read": 2,
-    "state-write": 1
-   },
-   "writes": [
-    "loot lists"
-   ],
-   "own": "what a chest or corpse hands out is filtered before the game gives it"
+    "state-read": 2
+   }
   },
   {
    "what": "Reaches further and picks items up at once",
    "side": "both",
-   "unnamed": 3,
+   "unnamed": 2,
    "kinds": {
-    "patch": 3
+    "patch": 2
    },
    "own": "the game has no setting for reach or instant pickup"
   },
@@ -292,9 +283,7 @@
   {
    "what": "Settings, lists and keys in the mod's file and in Kiln",
    "side": "both",
-   "unnamed": 1,
    "kinds": {
-    "call": 1,
     "key": 1,
     "kiln": 1,
     "setting": 2,
@@ -322,20 +311,15 @@
    "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
    "side": "both",
    "shared": true,
-   "unnamed": 2,
    "kinds": {
-    "hook": 1,
-    "lookup": 2,
-    "redirect": 1
+    "lookup": 2
    }
   },
   {
    "what": "Keys and controller buttons you can rebind, hidden from the game while the mod uses them",
    "side": "client",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "hook": 1,
     "key": 2,
     "pad": 1,
     "setting": 1,
@@ -346,9 +330,7 @@
    "what": "Settings, keys and a pause-menu switch in Kiln, with settings kept across updates",
    "side": "both",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "call": 1,
     "key": 2,
     "kiln": 3,
     "save": 2,
@@ -387,7 +369,6 @@
    "kinds": {
     "lookup": 1,
     "state-read": 1,
-    "state-write": 1,
     "ui": 2
    },
    "draws": true

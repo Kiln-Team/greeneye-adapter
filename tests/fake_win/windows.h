@@ -44,7 +44,7 @@ struct MEMORY_BASIC_INFORMATION {
 
 struct Fake {
     DWORD error = 0;
-    int protects = 0, flushes = 0, writes = 0, hooks = 0, longs = 0, module_calls = 0;
+    int stopped = 0, protects = 0, flushes = 0, writes = 0, hooks = 0, longs = 0, module_calls = 0;
     DWORD last_protect = 0;
     DWORD last_flags = 0;
     const void* last_name = nullptr;
@@ -83,6 +83,8 @@ inline BOOL FlushInstructionCache(HANDLE, LPCVOID, SIZE_T) {
     ++fake.flushes;
     return 1;
 }
+inline DWORD SuspendThread(HANDLE h) { return h ? static_cast<DWORD>(fake.stopped++) : static_cast<DWORD>(-1); }
+inline DWORD ResumeThread(HANDLE h) { return h ? static_cast<DWORD>(fake.stopped--) : static_cast<DWORD>(-1); }
 inline HHOOK SetWindowsHookExA(int, HOOKPROC, HINSTANCE, DWORD) { return ++fake.hooks, &fake; }
 inline HHOOK SetWindowsHookExW(int, HOOKPROC, HINSTANCE, DWORD) { return ++fake.hooks, &fake; }
 inline LONG_PTR SetWindowLongPtrA(HWND, int, LONG_PTR) { return ++fake.longs, 7; }

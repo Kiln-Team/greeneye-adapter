@@ -26,6 +26,8 @@ WHOLE = ["vfx.fxUpdate", "items.areaDeposit", "creatureFlight.flyingStep", "rule
          "players.equipmentVisibility", "ui.mapMarkerMenu", "world.shroudClear"]
 
 FUNCTION_KINDS = {"hook": "hooked", "redirect": "one call redirected", "call": "called", "patch": "code changed"}
+INSIDE = "a call inside it redirected"
+GAME_KINDS = {*FUNCTION_KINDS, "state-write"}  # the kinds that touch the game's code or data
 HOWS = {"reads", "writes in place", "same as"}
 MAX_BYTES = 200_000  # all knowledge files together: they go into the DLL
 
@@ -82,6 +84,10 @@ class Maker:
             features = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(features)
         self.features, self.args = features, args
+        # Row id -> why it is none of the game's code or data; what the audit's kind should have been; redirects by caller.
+        self.apart = {i: why for why, ids in getattr(features, "NOT_THE_GAMES", {}).items() for i in ids}
+        self.kinds = getattr(features, "KINDS", {})
+        self.inside = set(getattr(features, "INSIDE", ()))
         catalog = json.loads((args.kiln / "schema/registry/gameFunctions.json").read_text())
         portions = [json.loads((args.functions / f"portion{n}.json").read_text()) for n in (1, 2, 3)
                     if (args.functions / f"portion{n}.json").is_file()]
@@ -114,7 +120,7 @@ class Maker:
 
     def functions_of(self, row, override, where):
         """The listed functions a row is about, and whether its kind is one that names any."""
-        if row["kind"] not in FUNCTION_KINDS:
+        if row["kind"] not in FUNCTION_KINDS or row["_apart"]:
             return []
         if override is not None:
             return [self.known_function(n, where) for n in override]
@@ -134,6 +140,8 @@ class Maker:
         path = self.args.audit / f"{audit}.json"
         rows = {}
         for r in json.loads(path.read_text()):
+            r["kind"] = self.kinds.get(r["id"], r["kind"])
+            r["_apart"] = self.apart.get(r["id"]) if r["kind"] in GAME_KINDS else None
             rows[int(r["id"].rsplit("/", 1)[1])] = r
         return rows
 
@@ -149,22 +157,28 @@ class Maker:
                     fail(f"{where}: row {n} of {audit} is in two features")
                 seen.add((audit, n))
                 here.append((n, rows[n]))
-            functions, unnamed, notes = {}, 0, []
+            functions, unnamed, kinds = {}, {}, {}
             for n, row in here:
-                found = self.functions_of(row, fns.get(n), f"{where} row {n}")
+                found = row["_functions"] = self.functions_of(row, fns.get(n), f"{where} row {n}")
+                if row["_apart"]:
+                    continue
+                kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
                 how = FUNCTION_KINDS.get(row["kind"])
                 for name in found:
-                    functions.setdefault((name, how), None)
+                    functions.setdefault((name, INSIDE if row["id"] in self.inside else how), None)
                 if how and not found:
-                    unnamed += 1
-                row["_functions"] = found
+                    unnamed[row["kind"]] = unnamed.get(row["kind"], 0) + 1
+            if f.quiet and GAME_KINDS & set(kinds):
+                fail(f"{where}: '{f.what}' is quiet and touches the game")
+            if kinds.get("state-write") and not f.writes:
+                fail(f"{where}: '{f.what}' does not say what it writes")
             entry = {"what": f.what, "side": side_of([r for _, r in here])}
             if shared:
                 entry["shared"] = True
             if functions:
                 entry["functions"] = [{"id": i, "how": h} for i, h in sorted(functions)]
             if unnamed:
-                entry["unnamed"] = unnamed
+                entry["unnamed"] = sum(unnamed.values())
             fields = []
             for ref, how in f.fields:
                 if how not in HOWS:
@@ -172,9 +186,6 @@ class Maker:
                 fields.append({"ref": self.known_ref(ref, where), "how": how})
             if fields:
                 entry["fields"] = fields
-            kinds = {}
-            for _, row in here:
-                kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
             entry["kinds"] = dict(sorted(kinds.items()))
             # Entries of Kiln's own menus are not the mod's drawing.
             if any(r["kind"] == "ui" and (r.get("kiln") or {}).get("verdict") in ("pass", "gap", "hooks") for _, r in here):
@@ -187,7 +198,7 @@ class Maker:
                 if (n, rows.get(n)) not in here or rows[n]["kind"] != "state-write":
                     fail(f"{where}: '{f.what}' says row {n} writes a registry field, but it is no state write of this feature")
                 rows[n]["_registry"] = True
-            entry["_also"] = f.also
+            entry["_also"], entry["_quiet"], entry["_unnamed"] = f.also, f.quiet, unnamed
             out.append(entry)
         return out, rows
 
@@ -230,142 +241,172 @@ class Maker:
             for w in f.get("writes", []):
                 if not any(x["name"] == w and x["side"] == f["side"] for x in writes):
                     writes.append({"name": w, "side": f["side"]})
+        page = {id(f): (f.pop("_quiet", False), f.pop("_unnamed", {})) for f in features}
         doc = {"format": 1, "id": mod_id, "name": name, "version": version, "side": manifest.get("side", "client"),
                "writes": writes, "features": features}
         if mod.notes:
             doc["notes"] = mod.notes
-        return doc, all_rows
+        return doc, all_rows, page
 
     # --- docs/TRANSLATION.md ------------------------------------------------------------------
 
-    def places(self, row):
-        game = row.get("game") or {}
-        addresses = 0
-        for key in ("rva", "serverRva"):
-            found = re.findall(r"0x[0-9A-Fa-f]+", re.sub(r"\([^)]*\)", "", str(game.get(key) or "")))
-            if found:
-                addresses = len(found)
-                break
-        return max(1, len(row["_functions"]), addresses)
-
     def sum_of(self, mods):
-        """Over every mod's own rows and the shared ones once."""
-        total = {k: 0 for k in ("hook named", "hook unnamed", "redirect function", "redirect site", "patch",
-                                "call named", "call unnamed", "write field", "write none")}
-        done = set()
-        for doc, rows in mods:
+        """The audit's rows that touch the game, by what becomes of them; the files the mods share once."""
+        total, apart, done = {}, {}, set()
+
+        def add(key):
+            total[key] = total.get(key, 0) + 1
+
+        for _doc, rows, _page in mods:
             for row in rows:
-                if row["id"] in done:
+                if row["id"] in done or row["kind"] not in GAME_KINDS:
                     continue
                 done.add(row["id"])
-                kind, found = row["kind"], row.get("_functions") or []
-                if kind == "hook":
-                    total["hook named" if found else "hook unnamed"] += self.places(row)
+                kind, found = row["kind"], row["_functions"]
+                if row["_apart"]:
+                    apart[row["_apart"]] = apart.get(row["_apart"], 0) + 1
                 elif kind == "redirect":
-                    total["redirect function" if found and all(f in self.whole for f in found) else "redirect site"] += self.places(row)
+                    add("redirect whole" if found and all(f in self.whole for f in found) else "redirect")
+                elif kind in ("hook", "call"):
+                    add(f"{kind} named" if found else f"{kind} unnamed")
                 elif kind == "patch":
-                    total["patch"] += self.places(row)
-                elif kind == "call":
-                    total["call named" if found else "call unnamed"] += self.places(row)
-                elif kind == "state-write":
-                    total["write field" if row.get("_registry") else "write none"] += 1
-        return total
+                    add("patch")
+                else:
+                    add("write field" if row.get("_registry") else "write")
+        return total, apart
 
     def translation(self, mods):
-        t = self.sum_of(mods)
+        total, apart = self.sum_of(mods)
+        n = lambda key: total.get(key, 0)  # noqa: E731
+        calls, writes = n("call named") + n("call unnamed"), n("write field") + n("write")
         out = [
-            "# What each Greeneye mod does, in Kiln's words",
+            "# What each Greeneye mod does, and what of it goes through Kiln",
             "",
-            "Made by `tools/knowledge.py` from the audit of the mods' sources. Do not edit by hand.",
+            "Made by `tools/knowledge.py` from a reading of the mods' sources; change that, not this page. It says what the "
+            "mods' code does. Nothing here has been tried in the running game yet.",
             "",
-            "**A mod's direct call of a game function by address is the mod calling the game itself (Kiln knows the function's "
-            "name, it does not run the call). An in-place write of a field is the mod's own write even when the field is in a "
-            "Kiln registry.**",
+            "The mods run as they are. What the adapter changes is how their code gets into the game: a hook a mod asks for "
+            "becomes a Kiln hook, so that Kiln mods and Greeneye mods can work on the same function. Everything else stays "
+            "the mod's own: what it calls in the game, what it writes there and what it draws. Kiln's names below say which "
+            "part of the game that is, not that Kiln does it. \"Noted with Kiln\" means that Kiln's Gate lists the changed "
+            "place and the mod's name.",
             "",
-            "The adapter changes which way a mod's code reaches the game where Kiln has a way, and nothing about what the mod "
-            "does. A function the mod gets through `GetProcAddress` itself (for example `VirtualProtect`) is not seen.",
+            "## All mods together",
             "",
-            "## The sum",
+            "Each number counts entries of the audit. One entry is one thing a mod does, sometimes at several places in the "
+            "game. The places a running game really has, mod by mod, are in `kiln/state/greeneye-adapter.json`.",
             "",
-            "Counted by the places in the audit's rows (the shared files' rows once); what a running game does per mod is in "
-            "`state/greeneye-adapter.json`.",
-            "",
-            "| What the adapter does with it | Places |",
-            "|---|---|",
-            f"| Hooks on functions Kiln lists: a wrapper on the function (a link in Kiln's hook chain on a Kiln without wrap) "
-            f"| {t['hook named']} |",
-            f"| Single calls that become a hook on the whole function (only where that call is the only one) | {t['redirect function']} |",
-            f"| Hooks on places Kiln has no name for: Kiln's hook chain, or the mod's own jump inside a function "
-            f"| {t['hook unnamed']} |",
-            f"| Single calls that stay one redirected call in the game's code, recorded in Kiln's Gate | {t['redirect site']} |",
-            f"| Code the mod changes itself: stays a patch, recorded in Kiln's Gate | {t['patch']} |",
-            f"| The mod's own calls of the game's functions (Kiln names {t['call named']} of them) "
-            f"| {t['call named'] + t['call unnamed']} |",
-            f"| Fields the mod writes itself, in a Kiln registry | {t['write field']} |",
-            f"| Fields the mod writes itself that no Kiln registry has | {t['write none']} |",
-            "",
-            "Writes stay in place because a mod writes inside the step that needs them; Kiln does not take a mod's own write "
-            "over.",
+            "| What the mods do | What becomes of it | Entries |",
+            "|---|---|---|",
+            f"| Run their code around a function of the game that Kiln knows by name | A Kiln hook on that function "
+            f"| {n('hook named')} |",
+            f"| Run their code around one Kiln has no name for | A Kiln hook on the address, or Greeneye's own jump where Kiln "
+            f"can't hook, noted with Kiln | {n('hook unnamed')} |",
+            f"| Take over a call, where that is the only call of the function | A Kiln hook on that function "
+            f"| {n('redirect whole')} |",
+            f"| Take over single calls among others | The calls lead to the mod, as with Greeneye Loader, noted with Kiln "
+            f"| {n('redirect')} |",
+            f"| Change the game's code themselves | Stays, noted with Kiln | {n('patch')} |",
+            f"| Call the game's functions themselves | Stays; Kiln knows the names for {n('call named')} of the entries "
+            f"| {calls} |",
+            f"| Write the game's data themselves, some of it for one moment only | Stays; {n('write field')} of the entries "
+            f"write values that Kiln's registries have too | {writes} |",
             "",
         ]
-        for doc, _rows in mods:
-            out += [f"## {doc['name']} {doc['version']} (`{doc['id']}`, {doc['side']})", "",
-                    "| What it does | What that is in Kiln | What stays the mod's own, and why |", "|---|---|---|"]
+        if apart:
+            left = sum(apart.values())
+            out += [f"{left} more {'entry is' if left == 1 else 'entries are'} left out: not the game's own code or data in a released mod, but "
+                    + ", ".join(f"{count} {why}" for why, count in sorted(apart.items(), key=lambda x: -x[1])) + ".", ""]
+        out += [
+            "A mod that looks up a Windows function while it runs (`GetProcAddress`) is not seen doing so; a code change it "
+            "makes that way is missing from the report.",
+            "",
+            "Settings, keys, starting up and reloading are left out below: every mod has them, and they touch nothing of the "
+            "game.",
+            "",
+            "## What several mods share",
+            "",
+            *HEAD,
+        ]
+        shared = {}
+        for doc, _rows, page in mods:
             for f in doc["features"]:
-                if f.get("shared"):
+                if f.get("shared") and not page[id(f)][0]:
+                    shared.setdefault(f["what"], (f, page[id(f)][1], []))[2].append(doc["name"])
+        for what, (f, unnamed, names) in shared.items():
+            if through(f, unnamed, self.whole) or itself(f, unnamed):
+                out.append(row_of(f"{what} ({', '.join(names)})", f, unnamed, self.whole))
+        out.append("")
+        for doc, _rows, page in mods:
+            out += [f"## {doc['name']} {doc['version']}", "",
+                    f"`{doc['id']}`, {SIDES[doc['side']]}", ""]
+            own, table = [], []
+            for f in doc["features"]:
+                quiet, unnamed = page[id(f)]
+                if quiet or f.get("shared"):
                     continue
-                out.append(f"| {cell(f['what'])} | {cell(kiln_words(f, self.whole))} | {cell(own_words(f))} |")
-            shared = [f for f in doc["features"] if f.get("shared")]
-            if shared:
-                out += ["", "From the files the mods share: " + "; ".join(cell(f["what"]) for f in shared) + "."]
+                if through(f, unnamed, self.whole) or itself(f, unnamed):
+                    table.append(row_of(f["what"], f, unnamed, self.whole))
+                else:
+                    own.append(f["what"])
+            if table:
+                out += [*HEAD, *table, ""]
+            if own:
+                out += ["Without touching the game's code or data:", "", *(f"- {what}" for what in own), ""]
             for note in doc.get("notes", []):
-                out += ["", note]
-            out.append("")
+                out += [note, ""]
         return "\n".join(out)
 
 
-def cell(text):
-    return text.replace("|", "\\|") or "—"
+HEAD = ["| What it does | Its code in the game | What it does to the game itself |", "|---|---|---|"]
+SIDES = {"client": "in the game", "server": "on the server", "both": "in the game and on the server"}
 
 
-def kiln_words(f, whole):
-    words = []
-    for x in f.get("fields", []):
-        words.append({"same as": "Kiln has the same: `{}`", "reads": "reads what `{}` holds",
-                      "writes in place": "field `{}`"}[x["how"]].format(x["ref"]))
+def row_of(what, f, unnamed, whole):
+    cells = (what, through(f, unnamed, whole), itself(f, unnamed))
+    return "| " + " | ".join(c.replace("|", "\\|") for c in cells) + " |"
+
+
+def sentences(words):
+    return " ".join(w[0].upper() + w[1:] + "." for w in words)
+
+
+def several(n, one):
+    return f"{n} {one}" if n == 1 else f"{n} {one}s"
+
+
+def through(f, unnamed, whole):
+    """How the mod's code gets into the game: what the adapter does for it."""
     by = {}
     for x in f.get("functions", []):
-        how = x["how"]
-        if how == "one call redirected" and x["id"] in whole:
-            how = "one call turned into a hook on the function"
-        by.setdefault({"hooked": "wraps", "one call redirected": "redirects one call of", "called": "calls",
-                       "code changed": "changes code of", "used": "uses"}.get(how, how), []).append(f"`{x['id']}`")
-    words += [f"{verb} {', '.join(ids)}" for verb, ids in by.items()]
-    return "; ".join(words)
+        verb = {"hooked": "hook on", "one call redirected": "hook on" if x["id"] in whole else "takes over calls of",
+                INSIDE: "takes over calls inside"}.get(x["how"])
+        if verb:
+            by.setdefault(verb, []).append(f"`{x['id']}`")
+    words = [f"{verb} {', '.join(sorted(set(ids)))}" for verb, ids in by.items()]
+    if n := unnamed.get("hook", 0) + unnamed.get("redirect", 0):
+        words.append(several(n, "place") + " without a name in Kiln")
+    return sentences(words)
 
 
-def own_words(f):
-    kinds, words = f.get("kinds", {}), []
+def itself(f, unnamed):
+    """What the mod does to the game by itself."""
+    words, kinds = [], f.get("kinds", {})
+    changed = [f"`{x['id']}`" for x in f.get("functions", []) if x["how"] == "code changed"]
     if kinds.get("patch"):
-        words.append("changes the game's code itself")
-    if any(x["how"] == "called" for x in f.get("functions", [])) or (kinds.get("call") and f.get("unnamed")):
-        words.append("its own calls of the game")
-    if kinds.get("state-write") or f.get("writes"):
-        names = f.get("writes", [])
-        said = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else (names[0] if names else "the game's data")
-        words.append(f"writes {said} itself")
-    if f.get("unnamed"):
-        n = f["unnamed"]
-        words.append(f"{n} place{'s' if n != 1 else ''} Kiln has no name for")
+        words.append("changes the game's code" + (f" in {', '.join(changed)}" if changed else ""))
+    if names := f.get("writes", []):
+        words.append("writes " + (", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]))
+    called = {x["id"] for x in f.get("functions", []) if x["how"] in ("called", "used")}
+    if called or unnamed.get("call"):
+        words.append("uses " + (several(len(called), "function") + " of the game" if called else "functions of the game")
+                     + (" and some without a name in Kiln" if called and unnamed.get("call") else ""))
     if f.get("own"):
         words.append(f["own"])
-    if f.get("draws"):
-        words.append("draws its own panels and marks")
-    for kind, what in (("gpu", "its own graphics work"),
-                       ("save", "its own files"), ("net", "its own messages"), ("thread", "its own threads")):
-        if kinds.get(kind):
-            words.append(what)
-    return "; ".join(words)
+    for how, said in (("writes in place", "Kiln's registry shows it as"), ("same as", "Kiln has its own way to do this:")):
+        if refs := [f"`{x['ref']}`" for x in f.get("fields", []) if x["how"] == how]:
+            words.append(f"{said} {', '.join(refs)}")
+    return sentences(words)
 
 
 def main():
@@ -383,7 +424,7 @@ def main():
     args = ap.parse_args()
     maker = Maker(args)
     mods = [maker.mod(m) for m in maker.features.MODS]
-    files = {args.out / f"{doc['id']}.json": json.dumps(doc, indent=1, ensure_ascii=False) + "\n" for doc, _ in mods}
+    files = {args.out / f"{doc['id']}.json": json.dumps(doc, indent=1, ensure_ascii=False) + "\n" for doc, _, _ in mods}
     total = sum(len(text.encode()) for text in files.values())
     if total > MAX_BYTES:
         fail(f"the knowledge files are {total} bytes, more than {MAX_BYTES}")

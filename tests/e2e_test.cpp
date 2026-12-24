@@ -1,0 +1,352 @@
+// SPDX-License-Identifier: MIT
+// The whole adapter from start to end under Wine: this exe stands in for the game and for Kiln, loads greeneye-adapter.dll
+// as Kiln does and lets it find and start the mods of e2e_mod.cpp. tests/e2e.sh runs it once per part, in this order:
+//   crash   a mod closes the game while it starts (exit code 77)
+//   run     the next start leaves that mod out; the other one starts, works, is reloaded; both state files; no secrets
+//   aside   somebody else holds the Greeneye mods: nothing starts, and the first state file stays as it is
+#include <windows.h>
+
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "kiln_native.h"
+#include "nlohmann/json.hpp"
+#include "services/kiln_gate_functions.h"
+#include "services/kiln_hooks.h"
+
+namespace fs = std::filesystem;
+using json = nlohmann::json;
+
+static int passed = 0, failed = 0;
+static void check(bool ok, const char* what) {
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", what);
+    std::fflush(stdout);
+    ok ? ++passed : ++failed;
+}
+
+// ---- the game ----
+// game_step(a, text) = 3a + 0x117B2A; game_frame() = game_leaf(0x11223344) = that + 7; game_flag() = 0x55667701.
+asm(R"(
+    .intel_syntax noprefix
+    .text
+    .macro PUBLIC name
+    .globl \name
+    .def \name
+    .scl 2
+    .type 32
+    .endef
+    .p2align 4
+\name:
+    .endm
+    PUBLIC game_step
+    .seh_proc game_step
+    push rbx
+    .seh_pushreg rbx
+    push rsi
+    .seh_pushreg rsi
+    push rdi
+    .seh_pushreg rdi
+    sub rsp, 0x80
+    .seh_stackalloc 0x80
+    .seh_endprologue
+    mov rbx, rcx
+    mov rsi, rdx
+    mov r8d, 0x117B2A
+    lea rax, [rbx+rbx*2]
+    add rax, r8
+    add rsp, 0x80
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+    .seh_endproc
+    PUBLIC game_frame
+    .seh_proc game_frame
+    sub rsp, 0x28
+    .seh_stackalloc 0x28
+    .seh_endprologue
+    mov ecx, 0x11223344
+    call game_leaf
+    add rsp, 0x28
+    ret
+    .seh_endproc
+    PUBLIC game_leaf
+    lea eax, [rcx+7]
+    ret
+    PUBLIC game_flag
+    mov eax, 0x55667701
+    ret
+    .p2align 4
+    .att_syntax
+)");
+extern "C" uint64_t game_step(uint64_t, const char*);
+extern "C" uint32_t game_frame();
+extern "C" uint32_t game_flag();
+constexpr char kSecret[] = "e2e-secret-password-1234";
+
+// ---- Kiln ----
+static fs::path g_game;
+static std::mutex g_mu;
+static std::vector<std::string> g_log;  // "<owner's name>|text"
+static std::map<KilnOwner, std::string> g_owners{{1, "native:greeneye-adapter"}};
+static std::vector<std::string> g_revoked;
+static KilnTickFn g_tick = nullptr;
+static std::vector<uint8_t> g_file;  // the game's code before anybody touched it
+static uintptr_t g_code = 0;
+static int g_noted = 0;
+
+static bool logged(const std::string& part) {
+    std::lock_guard lock(g_mu);
+    for (const std::string& line : g_log)
+        if (line.find(part) != std::string::npos) return true;
+    return false;
+}
+static KilnStr KILN_CALL k_version() { return {"1.0.0-e2e", 9}; }
+static void KILN_CALL k_log(KilnOwner owner, int32_t, KilnStr text) {
+    std::lock_guard lock(g_mu);
+    g_log.push_back(g_owners[owner] + "|" + std::string(text.ptr, text.len));
+    std::printf("  %s\n", g_log.back().c_str());
+}
+static KilnResult KILN_CALL k_build(KilnBuildInfo* out) {
+    std::strcpy(out->exe_sha256, "e2e");
+    return KILN_OK;
+}
+static KilnResult KILN_CALL k_path(int32_t kind, char* buffer, size_t capacity, size_t* len) {
+    const char* part = kind == KILN_PATH_GAME ? "" : kind == KILN_PATH_KILN ? "kiln" : kind == KILN_PATH_LOGS ? "kiln\\logs"
+                     : kind == KILN_PATH_STATE ? "kiln\\state" : nullptr;
+    if (!part) return KILN_ERR_NOT_FOUND;
+    const std::string path = *part ? (g_game / part).string() : g_game.string();
+    *len = path.size();
+    if (path.size() > capacity) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(buffer, path.data(), path.size());
+    return KILN_OK;
+}
+static KilnOwner KILN_CALL k_owner(KilnStr id) {
+    std::lock_guard lock(g_mu);
+    const KilnOwner owner = g_owners.rbegin()->first + 1;
+    g_owners[owner] = std::string(id.ptr, id.len);
+    return owner;
+}
+static void KILN_CALL k_owner_revoke(KilnOwner owner) {
+    std::lock_guard lock(g_mu);
+    g_revoked.push_back(g_owners[owner]);
+}
+static KilnResult KILN_CALL k_post(KilnOwner, KilnTaskFn, void*) { return KILN_ERR_UNAVAILABLE; }  // no world ticks here
+static uint32_t KILN_CALL k_side() { return KILN_SIDE_CLIENT; }
+static KilnResult KILN_CALL k_tick(KilnOwner, uint32_t, int32_t, KilnTickFn fn, void*, KilnHandle* out) {
+    g_tick = fn;
+    return *out = 1, KILN_OK;
+}
+
+// kiln.hooks: one link per function, its first 16 bytes (whole instructions that run anywhere) moved behind a jump.
+static void jump(uint8_t* at, const void* to) {
+    const uint8_t head[] = {0xFF, 0x25, 0, 0, 0, 0};
+    std::memcpy(at, head, 6);
+    std::memcpy(at + 6, &to, 8);
+}
+static KilnResult KILN_CALL h_raw(KilnOwner, uintptr_t target, const KilnHookOrder*, void* fn, void** original, KilnHandle* out) {
+    auto* at = reinterpret_cast<uint8_t*>(target);
+    auto* moved = static_cast<uint8_t*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    std::memcpy(moved, at, 16);
+    jump(moved + 16, at + 16);
+    *original = moved;
+    DWORD old = 0;
+    VirtualProtect(at, 16, PAGE_EXECUTE_READWRITE, &old);
+    std::memset(at, 0x90, 16);
+    jump(at, fn);
+    VirtualProtect(at, 16, old, &old);
+    return *out = 7, KILN_OK;
+}
+static KilnResult KILN_CALL h_revoke(KilnHandle) { return KILN_OK; }
+static KilnResult KILN_CALL h_revoke_owner(KilnOwner) { return KILN_OK; }
+static KilnResult KILN_CALL h_original(uintptr_t at, void* out, size_t n) {
+    if (at < g_code || at - g_code + n > g_file.size()) return KILN_ERR_INVALID_ARGUMENT;
+    std::memcpy(out, g_file.data() + (at - g_code), n);
+    return KILN_OK;
+}
+static KilnResult KILN_CALL h_state(uintptr_t at, size_t, uint32_t* state, uint64_t* generation) {
+    *state = at == reinterpret_cast<uintptr_t>(&game_step) ? KILN_CODE_MANAGED : KILN_CODE_ORIGINAL;
+    return *generation = 1, KILN_OK;
+}
+static KilnResult KILN_CALL h_note(KilnOwner, uintptr_t, const void*, const void*, size_t, uint32_t, KilnStr) {
+    return ++g_noted, KILN_OK;
+}
+
+// kiln.gate.functions: one function by name.
+static uint32_t KILN_CALL f_count() { return 1; }
+static KilnResult KILN_CALL f_at(uint32_t, KilnGameFuncInfo* out) {
+    std::strcpy(out->id, "test.step");
+    out->stable_id = 1;
+    out->state = KILN_GF_STATE_RESOLVED;
+    out->address = reinterpret_cast<uintptr_t>(&game_step);
+    return KILN_OK;
+}
+static KilnResult KILN_CALL f_resolve(uintptr_t, char*, size_t, size_t*) { return KILN_ERR_NOT_FOUND; }
+
+static const void* KILN_CALL k_service(KilnStr name, uint32_t) {
+    static KilnHooksApi hooks{};
+    hooks.header = {sizeof hooks, KILN_HOOKS_VERSION};
+    hooks.raw_detour = &h_raw;
+    hooks.revoke = &h_revoke;
+    hooks.revoke_owner = &h_revoke_owner;
+    hooks.read_original = &h_original;
+    hooks.code_state = &h_state;
+    hooks.note_owned = &h_note;
+    static KilnGateFunctionsApi functions{};
+    functions.header = {sizeof functions, KILN_GATE_FUNCTIONS_VERSION};
+    functions.count = &f_count;
+    functions.at = &f_at;
+    functions.resolve_address = &f_resolve;
+    const std::string service(name.ptr, name.len);
+    return service == KILN_HOOKS_SERVICE ? static_cast<const void*>(&hooks)
+         : service == KILN_GATE_FUNCTIONS_SERVICE ? &functions : nullptr;
+}
+
+// ---- the parts ----
+static std::string text_of(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+}
+static json json_of(const fs::path& file) { return json::parse(text_of(file), nullptr, false); }
+static json mod_of(const json& doc, const char* id) {
+    if (doc.is_object())
+        for (const json& mod : doc.value("mods", json::array()))
+            if (mod.value("id", std::string()) == id) return mod;
+    return json::object();
+}
+
+static int start_adapter() {
+    const auto* base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    for (const auto *s = IMAGE_FIRST_SECTION(nt), *end = s + nt->FileHeader.NumberOfSections; s != end; ++s)
+        if (!std::memcmp(s->Name, ".text", 6)) {
+            g_code = reinterpret_cast<uintptr_t>(base) + s->VirtualAddress;
+            g_file.assign(base + s->VirtualAddress, base + s->VirtualAddress + s->Misc.VirtualSize);
+        }
+    static KilnApi api{};
+    api.size = sizeof api;
+    api.version = &k_version;
+    api.log = &k_log;
+    api.build_info = &k_build;
+    api.path = &k_path;
+    api.owner_create = &k_owner;
+    api.owner_revoke = &k_owner_revoke;
+    api.post = &k_post;
+    api.side = &k_side;
+    api.subscribe_world_tick = &k_tick;
+    api.service = &k_service;
+    static KilnNativeContext ctx{};
+    ctx.size = sizeof ctx;
+    ctx.abi_version = KILN_NATIVE_ABI_VERSION;
+    ctx.phase = KILN_NATIVE_PHASE_BOOT;
+    ctx.side = KILN_SIDE_CLIENT;
+    ctx.api = &api;
+    ctx.owner = 1;
+    ctx.hooks_enabled = 1;
+    HMODULE dll = LoadLibraryW((fs::current_path().parent_path() / L"mod\\greeneye-adapter\\greeneye-adapter.dll").c_str());
+    const auto init = dll ? reinterpret_cast<KilnNativeInitFn>(reinterpret_cast<void*>(GetProcAddress(dll, KILN_NATIVE_INIT_DEFAULT)))
+                          : nullptr;
+    return init ? init(&ctx) : -1;
+}
+
+static void lay_out() {
+    std::error_code ec;
+    fs::remove_all(g_game, ec);
+    for (const char* id : {"e2e-crash", "e2e-mod"}) {
+        const fs::path dir = g_game / "greeneye" / id;
+        fs::create_directories(dir);
+        fs::copy_file(id == std::string("e2e-mod") ? "e2e_mod.dll" : "e2e_crash.dll", dir / (std::string(id) + ".dll"));
+        std::ofstream(dir / "mod.json") << json{{"id", id}, {"name", id}, {"version", "1.2"}, {"side", "both"}, {"api", 2}};
+    }
+    std::ofstream(g_game / "greeneye" / "hotreload.enable");
+}
+
+static void run() {
+    check(start_adapter() == KILN_NATIVE_INIT_OK, "the adapter starts");
+    const fs::path status_file = g_game / "kiln/state/greeneye.json", report_file = g_game / "kiln/state/greeneye-adapter.json";
+    const json status = json_of(status_file);
+    const json crashed = mod_of(status, "e2e-crash"), mod = mod_of(status, "e2e-mod");
+    check(crashed.value("status", "") == "failed" && crashed.value("reason", "").starts_with("it closed the game while starting"),
+          "the mod that closed the game is left out, and greeneye.json says why");
+    check(status.value("status", "") == "running" && status.value("started", 0) == 1 && status.value("greeneyeApi", 0) == 3 &&
+              mod.value("status", "") == "started" && mod.value("generation", 0) == 1 && mod.value("hooks", 0) == 2 &&
+              mod.value("chained", 0) == 1,
+          "greeneye.json: the other one runs, one hook through Kiln and one of its own");
+    check(logged("greeneye:e2e-mod|over the bridge"), "the mod found the bridge and has an owner of its own");
+    check(logged("[greeneye:e2e-mod] e2e mod is up"), "the mod's own line is in the log");
+
+    check(game_step(5, kSecret) == 15 + 0x117B2A + 1000, "the hooked function runs the mod and the game's code");
+    check(game_frame() == 0x11223344 + 7 + 100, "the redirected call too");
+    check(game_flag() == 0x55667702, "the mod's own change of the code is there");
+    check(g_noted >= 2, "Kiln was told of the adapter's write and of the mod's");
+
+    json report = mod_of(json_of(report_file), "e2e-mod");
+    std::printf("  %s\n", report.dump().c_str());
+    bool hook = false, call = false;
+    for (const json& p : report.value("places", json::array())) {
+        hook |= p.value("function", "") == "test.step" && p.value("route", "") == "hook chain" && p.value("before", "") == "game";
+        call |= p.value("call", false) && p.value("route", "") == "call site" && p.value("before", "") == "game";
+    }
+    const json changes = report.value("codeChanges", json::array());
+    check(hook && call && report["places"].size() == 2, "the report has both places, by name where Kiln has one");
+    check(changes.size() == 1 && changes[0].value("bytes", 0) == 1 && changes[0].value("before", "") == "game",
+          "and the one byte the mod changed");
+    check(report.value("notFound", json::array()).size() == 1 && report.value("found", 0) == 3, "and what it looked for");
+
+    // A reload: the mod's folder asks for it, Kiln's client tick is the safe point.
+    std::ofstream(g_game / "greeneye/e2e-mod/reload");
+    json again;
+    for (int i = 0; i < 100; ++i) {
+        if (g_tick) g_tick(nullptr, nullptr);
+        again = mod_of(json_of(status_file), "e2e-mod");
+        report = mod_of(json_of(report_file), "e2e-mod");
+        if (again.value("generation", 0) == 2 && report.value("generation", 0) == 2) break;
+        Sleep(100);
+    }
+    check(again.value("generation", 0) == 2 && report.value("generation", 0) == 2, "both files follow a reload");
+    check(game_step(5, kSecret) == 15 + 0x117B2A + 1000 && game_frame() == 0x11223344 + 7 + 100 && report["places"].size() == 2,
+          "the new generation is in place, once");
+    {
+        std::lock_guard lock(g_mu);
+        check(g_revoked == std::vector<std::string>{"greeneye:e2e-mod"}, "the old generation's owner is gone, and only that");
+    }
+
+    size_t files = 0, leaks = logged(kSecret);
+    for (const auto& f : fs::recursive_directory_iterator(g_game / "kiln"))
+        if (f.is_regular_file()) ++files, leaks += text_of(f.path()).find("secret") != std::string::npos;
+    check(files >= 4 && !leaks, "the text the mod read is in no file and no line");
+}
+
+static void aside() {
+    const std::string before = text_of(g_game / "kiln/state/greeneye.json");
+    CreateMutexW(nullptr, FALSE, (L"Local\\Greeneye-Loader-" + std::to_wstring(GetCurrentProcessId())).c_str());
+    check(start_adapter() == KILN_NATIVE_INIT_OK, "the adapter steps aside");
+    const json own = json_of(g_game / "kiln/state/greeneye-adapter.json");
+    check(own.value("steppedAside", false) && !own.value("steppedAsideReason", "").empty(), "its own file says so and why");
+    check(!before.empty() && text_of(g_game / "kiln/state/greeneye.json") == before, "the other host's file is not touched");
+    check(game_step(5, kSecret) == 15 + 0x117B2A && !logged("over the bridge"), "no mod runs");
+}
+
+int main(int argc, char** argv) {
+    const std::string part = argc > 1 ? argv[1] : "";
+    g_game = fs::current_path() / "e2e-game";
+    if (part == "crash") {
+        lay_out();
+        start_adapter();
+        check(false, "the mod should have closed the game");
+    } else if (part == "run") {
+        run();
+    } else if (part == "aside") {
+        aside();
+    } else {
+        return 2;
+    }
+    std::printf("e2e %s: %d passed, %d failed\n", part.c_str(), passed, failed);
+    return failed ? 1 : 0;  // with the adapter's threads running, as the game ends
+}

@@ -29,20 +29,25 @@ bool read_live(uintptr_t at, void* out, size_t n) {
 }
 
 // Where the function around `at` starts, by the exe's own unwind table (a fragment of a function leads to its first part).
+__declspec(noinline) uintptr_t unguarded_start(uintptr_t at) {
+    DWORD64 base = 0;
+    const RUNTIME_FUNCTION* f = RtlLookupFunctionEntry(at, &base, nullptr);
+    for (int hop = 0; f && hop < 32; ++hop) {
+        if (f->UnwindData & 1) {
+            f = reinterpret_cast<const RUNTIME_FUNCTION*>(base + (f->UnwindData & ~1u));
+            continue;
+        }
+        const auto* unwind = reinterpret_cast<const uint8_t*>(base + f->UnwindData);
+        if (!((unwind[0] >> 3) & 0x4)) break;  // not UNW_FLAG_CHAININFO
+        f = reinterpret_cast<const RUNTIME_FUNCTION*>(unwind + 4 + ((unwind[2] + 1u) & ~1u) * 2);
+    }
+    return f ? static_cast<uintptr_t>(base + f->BeginAddress) : 0;
+}
+
+// The loads are in a function of their own: clang-cl catches a fault only out of a call, not out of the __try's own body.
 uintptr_t function_start(uintptr_t at) {
     __try {
-        DWORD64 base = 0;
-        const RUNTIME_FUNCTION* f = RtlLookupFunctionEntry(at, &base, nullptr);
-        for (int hop = 0; f && hop < 32; ++hop) {
-            if (f->UnwindData & 1) {
-                f = reinterpret_cast<const RUNTIME_FUNCTION*>(base + (f->UnwindData & ~1u));
-                continue;
-            }
-            const auto* unwind = reinterpret_cast<const uint8_t*>(base + f->UnwindData);
-            if (!((unwind[0] >> 3) & 0x4)) break;  // not UNW_FLAG_CHAININFO
-            f = reinterpret_cast<const RUNTIME_FUNCTION*>(unwind + 4 + ((unwind[2] + 1u) & ~1u) * 2);
-        }
-        return f ? static_cast<uintptr_t>(base + f->BeginAddress) : 0;
+        return unguarded_start(at);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
     }
@@ -129,6 +134,7 @@ void write(const std::vector<Mod>& mods) {
 }
 
 void look() {
+    if (!g_source.reloads && record::revision() == g_revision) return;
     const std::vector<Mod> mods = g_source.mods();
     bool reloaded = false;
     for (const Mod& m : mods) {
@@ -138,6 +144,7 @@ void look() {
         if (m.index >= 0) imports::settle(static_cast<size_t>(m.index));  // what its new start left open
     }
     if (reloaded || record::revision() != g_revision) write(mods);
+    if (reloaded && g_source.reloaded) g_source.reloaded();
 }
 
 DWORD WINAPI watch(LPVOID) {
@@ -156,7 +163,9 @@ void start(const Source& source) {
     g_source = source;
     try {
         g_knowledge = nlohmann::json::parse(std::begin(kKnowledge), std::end(kKnowledge), nullptr, false);
-        write(g_source.mods());
+        const std::vector<Mod> mods = g_source.mods();
+        write(mods);
+        if (mods.empty()) return;
         if (HANDLE thread = CreateThread(nullptr, 0, &watch, nullptr, 0, nullptr)) CloseHandle(thread);
     } catch (const std::exception& e) {
         if (g_source.log) g_source.log(std::string("the report could not be written: ") + e.what());

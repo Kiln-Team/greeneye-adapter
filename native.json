@@ -3,7 +3,7 @@
   "id": "greeneye-adapter",
   "version": "0.1.0",
   "name": "Greeneye Adapter",
-  "description": "Runs Greeneye's mods and turns what they do into Kiln calls: registries, game functions, hooks. Replaces kiln-greeneye and Greeneye Loader.",
+  "description": "Runs Greeneye's mods as they are, puts their hooks into Kiln's and lists what each mod does. Replaces kiln-greeneye and Greeneye Loader.",
   "side": "both",
   "dlls": ["greeneye-adapter.dll"],
   "phase": "boot",

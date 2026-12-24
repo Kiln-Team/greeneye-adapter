@@ -14,7 +14,19 @@
    "side": "client"
   },
   {
+   "name": "arrow colours",
+   "side": "client"
+  },
+  {
    "name": "camera and time of day",
+   "side": "client"
+  },
+  {
+   "name": "light reach",
+   "side": "client"
+  },
+  {
+   "name": "mouse and key input",
    "side": "client"
   },
   {
@@ -23,6 +35,10 @@
   },
   {
    "name": "draw order",
+   "side": "client"
+  },
+  {
+   "name": "the map's edge",
    "side": "client"
   }
  ],
@@ -68,16 +84,16 @@
      "how": "hooked"
     }
    ],
-   "unnamed": 4,
+   "unnamed": 3,
    "kinds": {
     "hook": 7,
-    "patch": 4,
+    "patch": 3,
     "state-write": 4
    },
    "writes": [
     "map markers"
    ],
-   "own": "most of this is code the mod changes itself; Kiln's map markers don't keep this"
+   "own": "Kiln's map markers can do only some of this"
   },
   {
    "what": "A Map Key and filter panel, a marker menu and key hints on the World Map",
@@ -158,23 +174,37 @@
    "draws": true
   },
   {
-   "what": "Fog of war colour and opacity on the map, and how much of the map you clear",
+   "what": "Fog of war colour and opacity on the map",
    "side": "client",
    "functions": [
-    {
-     "id": "rules.fogDiscover",
-     "how": "hooked"
-    },
     {
      "id": "ui.mapCanvasDraw",
      "how": "code changed"
     }
    ],
    "kinds": {
-    "hook": 1,
     "patch": 1
    },
-   "own": "the World Map's fog colour has no Kiln field"
+   "own": "Kiln has no field for the World Map's fog colour"
+  },
+  {
+   "what": "How much of the map you clear as you walk",
+   "side": "client",
+   "functions": [
+    {
+     "id": "rules.fogDiscover",
+     "how": "hooked"
+    }
+   ],
+   "fields": [
+    {
+     "ref": "movement.discoveryRange",
+     "how": "same as"
+    }
+   ],
+   "kinds": {
+    "hook": 1
+   }
   },
   {
    "what": "Dungeon maps with floors, held to the hall",
@@ -208,6 +238,12 @@
     {
      "id": "ui.mapViewportUpdate",
      "how": "used"
+    }
+   ],
+   "fields": [
+    {
+     "ref": "localMap.zoom",
+     "how": "writes in place"
     }
    ],
    "kinds": {
@@ -250,7 +286,10 @@
     "hook": 3,
     "net": 1,
     "state-write": 1
-   }
+   },
+   "writes": [
+    "arrow colours"
+   ]
   },
   {
    "what": "Chat lines of the mod's own protocol stay out of the chat",
@@ -286,6 +325,10 @@
      "how": "called"
     },
     {
+     "id": "render.instanceStage",
+     "how": "one call redirected"
+    },
+    {
      "id": "render.instanceTransform",
      "how": "called"
     },
@@ -299,7 +342,7 @@
     },
     {
      "id": "world.iterNext",
-     "how": "hooked"
+     "how": "one call redirected"
     },
     {
      "id": "world.readOther",
@@ -310,10 +353,10 @@
      "how": "used"
     }
    ],
-   "unnamed": 3,
+   "unnamed": 2,
    "kinds": {
     "call": 1,
-    "hook": 4,
+    "redirect": 4,
     "state-read": 1
    }
   },
@@ -323,11 +366,11 @@
    "functions": [
     {
      "id": "world.iterBegin",
-     "how": "hooked"
+     "how": "one call redirected"
     }
    ],
    "kinds": {
-    "hook": 1
+    "redirect": 1
    }
   },
   {
@@ -336,24 +379,30 @@
    "functions": [
     {
      "id": "camera.transform",
-     "how": "hooked"
+     "how": "one call redirected"
     },
     {
      "id": "render.projectionMatrix",
-     "how": "hooked"
+     "how": "one call redirected"
     }
    ],
-   "unnamed": 3,
+   "fields": [
+    {
+     "ref": "localCamera.fov",
+     "how": "writes in place"
+    }
+   ],
    "kinds": {
     "gpu": 1,
-    "hook": 2,
-    "patch": 2,
-    "state-write": 2
+    "redirect": 1,
+    "state-write": 4
    },
    "writes": [
-    "camera and time of day"
+    "camera and time of day",
+    "light reach",
+    "mouse and key input"
    ],
-   "own": "the camera, far planes and clock are moved only while the view or a photo runs"
+   "own": "only while the view or a photo runs"
   },
   {
    "what": "Sharper HD map pictures and vein surfaces",
@@ -361,9 +410,10 @@
    "unnamed": 4,
    "kinds": {
     "call": 1,
-    "hook": 2,
+    "hook": 1,
     "kiln": 1,
-    "patch": 1
+    "patch": 1,
+    "redirect": 1
    },
    "functions": [
     {
@@ -435,9 +485,7 @@
   {
    "what": "The minimap takes the mouse and the controller when you want it",
    "side": "client",
-   "unnamed": 1,
    "kinds": {
-    "hook": 1,
     "key": 1,
     "pad": 1,
     "state-write": 1,
@@ -546,7 +594,8 @@
     "state-write": 2
    },
    "writes": [
-    "draw order"
+    "draw order",
+    "the map's edge"
    ],
    "own": "the calls that end a see-through area and a clipped area are among those without a name in Kiln"
   },
@@ -585,12 +634,9 @@
   {
    "what": "Works with Teleport, Find, Radiance and others",
    "side": "client",
-   "unnamed": 2,
    "kinds": {
-    "call": 2,
     "kiln": 1,
-    "state-read": 1,
-    "state-write": 2
+    "state-read": 1
    }
   },
   {
@@ -607,20 +653,15 @@
    "what": "Puts its code into the game through the loader: hooks, single calls and reading original code",
    "side": "both",
    "shared": true,
-   "unnamed": 2,
    "kinds": {
-    "hook": 1,
-    "lookup": 2,
-    "redirect": 1
+    "lookup": 2
    }
   },
   {
    "what": "Keys and controller buttons you can rebind, hidden from the game while the mod uses them",
    "side": "client",
    "shared": true,
-   "unnamed": 1,
    "kinds": {
-    "hook": 1,
     "key": 2,
     "pad": 1,
     "setting": 1,
@@ -640,17 +681,8 @@
    "what": "Its older hook helpers: hooks, calls and finding code and data by name",
    "side": "both",
    "shared": true,
-   "functions": [
-    {
-     "id": "content.itemRegistryFind",
-     "how": "hooked"
-    }
-   ],
-   "unnamed": 4,
    "kinds": {
-    "hook": 3,
-    "lookup": 3,
-    "redirect": 2
+    "lookup": 3
    }
   },
   {
@@ -668,7 +700,6 @@
    "kinds": {
     "lookup": 1,
     "state-read": 1,
-    "state-write": 1,
     "ui": 2
    },
    "draws": true

@@ -51,6 +51,7 @@ bool headers(const Image& im, Headers& h) {
 // The names of one DLL: `names` is the table of name RVAs, `slots` the table the module calls through, entry for entry.
 bool thunks(const Image& im, const std::string& dll, uint32_t names, uint32_t slots, bool delay, std::vector<Import>& out,
             std::string& why) {
+    if (slots % 8) return why = "an address table that is not aligned", false;  // Windows writes whole pointers there
     for (uint32_t i = 0;; ++i) {
         uint64_t entry = 0;
         if (!im.get(uint64_t(names) + uint64_t(i) * 8, entry)) return why = "a name table runs out of the image", false;

@@ -19,11 +19,15 @@ struct Source {
     std::filesystem::path file;           // <kiln>/state/greeneye-adapter.json
     bool server = false;
     std::string adapter;                  // the adapter's version
+    bool reloads = false;                 // mods can be reloaded while the game runs
     std::vector<Mod> (*mods)() = nullptr;  // any thread, once start() was called
+    void (*reloaded)() = nullptr;          // on the thread below, after a mod got another generation
     void (*log)(const std::string& line) = nullptr;
 };
 
-// Once, after the mods have started: writes the file, logs each started mod's line, and starts the thread.
+// Once, after the mods have started: writes the file, logs each started mod's line, and starts the thread, which looks at the
+// record every two seconds. While nothing is new that is one number compared (with reloads on also each mod's generation).
+// With no mods there is no thread. It needs no end: Kiln never unloads the DLL, and a file is replaced whole or not at all.
 void start(const Source& source);
 
 }  // namespace kgreeneye::report
