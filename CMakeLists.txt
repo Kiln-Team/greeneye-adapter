@@ -15,7 +15,11 @@ kiln_plugin(greeneye-adapter
     src/record.cpp
     src/host/crash_guard.cpp
     src/host/hot.cpp
+    src/kiln/callgraph.cpp
+    src/kiln/module_start.cpp
     src/kiln/names.cpp
+    src/kiln/place.cpp
+    src/kiln/same_code.cpp
     NATIVE_JSON "${CMAKE_CURRENT_SOURCE_DIR}/native.json")
 target_include_directories(greeneye-adapter PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
