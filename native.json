@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "id": "greeneye-adapter",
+  "version": "0.1.0",
+  "name": "Greeneye Adapter",
+  "description": "Runs Greeneye's mods and turns what they do into Kiln calls: registries, game functions, hooks. Replaces kiln-greeneye and Greeneye Loader.",
+  "side": "both",
+  "dlls": ["greeneye-adapter.dll"],
+  "phase": "boot",
+  "init": "kiln_native_init",
+  "after": ["greeneye-adapter-claim"],
+  "kiln": ">=0.2.0-dev",
+  "gate": 1,
+  // asked of Kiln 1.0 (R1): kiln-greeneye steps aside for a mod that says this
+  "hosts": ["greeneye"]
+}

@@ -1,0 +1,380 @@
+// SPDX-License-Identifier: MIT
+// Greeneye Adapter: finds the Greeneye mods, takes Greeneye Loader's per-process claim and starts them (phase boot: after
+// Kiln's services and plugins, before the game's entry point, the moment Greeneye's own loader starts them too).
+// From kiln-greeneye's plugin.cpp (Kiln, MIT). Same profile rules, folders, log file and status file as kiln-greeneye, so
+// that a player can swap one for the other.
+#include <windows.h>
+#include <share.h>
+
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <map>
+#include <mutex>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "claim.h"
+#include "compat/compat.h"
+#include "compat/game_functions_compat.h"
+#include "compat/gate_owner.h"
+#include "host/bridge.h"
+#include "host/chain_place.h"
+#include "host/greeneye_internal.h"
+#include "host/greeneye_json.h"
+#include "kiln_greeneye.h"
+#include "kiln_native.h"
+
+namespace kgreeneye {
+namespace {
+namespace fs = std::filesystem;
+using kcompat::path_utf8;
+using kcompat::to_utf8;
+using kcompat::to_wide;
+
+kcompat::Host H{nullptr, 0, "greeneye"};
+uint32_t g_side = KILN_SIDE_SERVER;
+bool g_hot = false;
+fs::path g_state;
+std::string g_idle;  // why the adapter starts nothing; empty = it hosts the mods
+
+std::mutex g_file_mu;
+FILE* g_file = nullptr;  // logs/greeneye-loader.log, as Greeneye Loader and kiln-greeneye write it
+
+std::mutex g_mod_ids_mu;
+std::vector<std::string> g_mod_ids;  // by ModInfo.index
+
+struct Entry {
+    std::string id, manifest_id, name, version, side, origin, status, reason;
+    int api = 1;
+    fs::path dir, dll;
+};
+std::vector<Entry> g_entries;
+
+// ---- owners in Kiln's Gate ----
+const KilnGateFunctionsApi* g_gf = nullptr;
+const KilnHooksApi* g_hooks = nullptr;
+std::mutex g_gate_mu;
+std::map<std::string, KilnOwner> g_gate_owners;  // mod id -> "greeneye:<id>"
+
+KilnOwner gate_owner_of(const std::string& id) {
+    std::lock_guard lock(g_gate_mu);
+    auto it = g_gate_owners.find(id);
+    if (it == g_gate_owners.end()) it = g_gate_owners.emplace(id, kcompat::gate::sub_owner(H.api, H.owner, "greeneye", id)).first;
+    return it->second;
+}
+
+void note_jump(const std::string& id, uintptr_t at, const uint8_t* before, const uint8_t* after, size_t n) {
+    static const KilnHooksApi* const hooks = kcompat::gate::hooks_with_note(H.api);
+    if (const KilnOwner o = hooks ? gate_owner_of(id) : 0) {
+        kcompat::gate::note_write(hooks, o, at, before, after, n, KILN_GATE_REMOVAL_KEEP, "greeneye hook site");
+        kcompat::gf::log_overlap_if_registered(H.api, o, g_gf, "greeneye", at, id.c_str());
+    }
+}
+
+KilnResult chain_place(const std::string& id, uintptr_t target, void* fn, void** original, KilnHandle* link, const char** why) {
+    const KilnOwner owner = id.empty() ? 0 : gate_owner_of(id);
+    return PlaceLink(g_hooks, owner ? owner : H.owner, id, target, fn, original, link, why, H.api, g_gf);
+}
+void chain_revoke(KilnHandle link) { g_hooks->revoke(link); }
+const hot::ChainFns g_chain_fns{&chain_place, &chain_revoke};
+
+// One generation's own owner (bridge.h): the sub-owner's name, but its own lifetime.
+KilnOwner generation_owner(const std::string& id) { return kcompat::gate::plain_owner(H.api, "greeneye", id); }
+
+bridge::IdleRevokes g_idle_revokes;
+void retry_idle() { g_idle_revokes.retry(H.owner); }
+
+const char* revoke_generation(KilnOwner owner, const void* successor, bool direct) {
+    const KilnHooksApi* hooks =
+        g_hooks && g_hooks->header.size >= offsetof(KilnHooksApi, revoke_owner) + sizeof(g_hooks->revoke_owner) ? g_hooks : nullptr;
+    if (successor) {
+        KilnOwner next = 0;
+        hot::OwnerOfToken(successor, &next, &generation_owner);  // before the old one goes: Kiln then sees a reload, not an unload
+    }
+    switch (bridge::release(H.api, hooks, H.owner, owner, direct, &g_idle_revokes)) {
+        case bridge::Revoked::now: return "its Kiln owner was revoked";
+        case bridge::Revoked::at_tick: return "its hooks were removed; its Kiln owner is revoked at Kiln's next tick";
+        case bridge::Revoked::kept: return "its hooks were removed; its Kiln owner could not be handed to Kiln's tick and stays";
+        case bridge::Revoked::none: break;
+    }
+    return "its Kiln owner stays (no Kiln API)";
+}
+
+bool kiln_code(uintptr_t at, void* out, size_t n) { return g_hooks->read_original(at, out, n) == KILN_OK; }
+bool (*kiln_code_reader())(uintptr_t, void*, size_t) {
+    const KilnHooksApi* h = g_hooks;
+    return h && h->header.size >= offsetof(KilnHooksApi, read_original) + sizeof(void*) && h->read_original ? &kiln_code : nullptr;
+}
+
+// ---- log and status ----
+void file_line(const std::string& text) {
+    std::lock_guard lock(g_file_mu);
+    if (!g_file) return;
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    std::fprintf(g_file, "[%02d:%02d:%02d.%03d] %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, text.c_str());
+    std::fflush(g_file);
+}
+
+std::wstring with_slash(fs::path p) {
+    std::wstring w = p.make_preferred().wstring();
+    if (w.empty() || w.back() != L'\\') w += L'\\';
+    return w;
+}
+
+void write_status() {
+    using json = nlohmann::json;
+    std::map<std::string, hot::ModState> live;
+    if (g_idle.empty())
+        for (auto& st : hot::Describe()) live[st.id] = st;
+    json mods = json::array();
+    size_t started = 0, failed = 0;
+    for (const auto& e : g_entries) {
+        started += e.status == "started";
+        failed += e.status == "failed" || e.status == "rejected";
+        json j = {{"id", e.id},   {"name", e.name},     {"version", e.version}, {"side", e.side},    {"api", e.api},
+                  {"origin", e.origin}, {"status", e.status}, {"reason", e.reason},   {"folder", path_utf8(e.dir)}};
+        if (!e.dll.empty()) j["dll"] = path_utf8(e.dll);
+        if (auto it = live.find(e.id); it != live.end()) {
+            j["generation"] = it->second.generation;
+            j["generations"] = it->second.generations;
+            j["hooks"] = it->second.hooks;
+            j["chained"] = it->second.chained;
+            j["hotReloadApi"] = it->second.hotApi;
+        }
+        mods.push_back(std::move(j));
+    }
+    json doc = {{"format", 1},
+                {"plugin", kPluginId},
+                {"version", kPluginVersion},
+                {"greeneyeApi", kGreeneyeApiVersion},
+                {"greeneyeLoader", kUpstreamVersion},
+                {"side", g_side == KILN_SIDE_SERVER ? "server" : "client"},
+                {"status", !g_idle.empty() ? "stepped aside" : started ? "running" : failed ? "failed" : "idle"},
+                {"pid", static_cast<uint64_t>(GetCurrentProcessId())},
+                {"started", started},
+                {"failed", failed},
+                {"steppedAside", !g_idle.empty()},
+                {"steppedAsideReason", g_idle},
+                {"hotReload", g_hot},
+                {"updatedUnixMs", kcompat::unix_ms()},
+                {"mods", mods}};
+    // The file kiln-greeneye writes is what the launcher and the in-game Mods page read. While another host runs the mods it
+    // stays that host's, and the adapter's own file says why it does nothing.
+    const auto file = g_state / (g_idle.empty() ? L"greeneye.json" : L"greeneye-adapter.json");
+    if (!kcompat::write_file_atomic(file, doc.dump(2) + "\n")) Log("cannot write %s", path_utf8(file).c_str());
+}
+
+// ---- finding the mods ----
+// One mod folder: status "candidate", or "disabled"/"skipped"/"rejected" with a reason.
+Entry read_mod(const fs::path& dir, const std::string& profile_id, bool profile_enabled, const std::string& origin) {
+    Entry e;
+    e.dir = dir;
+    e.origin = origin;
+    std::string json;
+    const std::string folder = to_utf8(dir.filename().wstring());
+    if (!kcompat::read_file(dir / L"mod.json", &json)) {
+        e.id = e.name = profile_id.empty() ? folder : profile_id;
+        e.status = "rejected";
+        e.reason = "no mod.json in " + path_utf8(dir);
+        return e;
+    }
+    e.manifest_id = JsonString(json, "id", folder);
+    e.id = profile_id.empty() ? e.manifest_id : profile_id;
+    e.name = JsonString(json, "name", e.id);
+    e.version = JsonString(json, "version", "?");
+    e.side = JsonString(json, "side", "client");
+    e.api = JsonInt(json, "api", 1);
+    e.dll = dir / to_wide(JsonString(json, "dll", e.manifest_id + ".dll"));
+    const char* side_name = g_side == KILN_SIDE_SERVER ? "server" : "client";
+    kcompat::CheckedDll checked;
+    if (!profile_enabled) {
+        e.status = "disabled";
+        e.reason = "switched off in the profile";
+    } else if (!JsonBool(json, "enabled", true)) {
+        e.status = "disabled";
+        e.reason = "disabled in mod.json";
+    } else if (e.side != "both" && e.side != side_name) {
+        e.status = "skipped";
+        e.reason = e.side + " only";
+    } else if (e.api > static_cast<int>(kGreeneyeApiVersion)) {
+        e.status = "rejected";
+        e.reason = "needs a newer Greeneye Loader (API " + std::to_string(e.api) + ", this is " + std::to_string(kGreeneyeApiVersion) + ")";
+    } else if (!kcompat::exists(e.dll)) {
+        e.status = "rejected";
+        e.reason = "its DLL is missing (" + path_utf8(e.dll) + ")";
+    } else if (!checked.open(dir, e.dll, "GreeneyeModStart")) {
+        e.status = "rejected";
+        e.reason = checked.error.find("GreeneyeModStart") != std::string::npos
+                       ? "no GreeneyeModStart in " + path_utf8(e.dll)
+                       : "DLL must stay inside the mod folder without symlinks: " + checked.error;
+    } else {
+        e.status = "candidate";
+    }
+    return e;
+}
+
+void find_mods(const kcompat::EnginePlan& plan, const fs::path& folder) {
+    std::set<std::string> seen;
+    for (const auto& r : plan.listed) {
+        Entry e = read_mod(r.path, r.id, r.enabled, "profile");
+        if (seen.insert(kcompat::lower(e.id)).second) g_entries.push_back(std::move(e));
+    }
+    if (!plan.read_folder || !kcompat::exists(folder)) return;
+    std::vector<fs::path> dirs;
+    std::error_code ec;
+    for (const auto& d : fs::directory_iterator(folder, ec))
+        if (d.is_directory(ec) && d.path().filename().wstring()[0] != L'.' && kcompat::contained_path(folder, d.path()))
+            dirs.push_back(d.path());
+    std::sort(dirs.begin(), dirs.end());
+    const auto ids = kcompat::listed_ids(plan);
+    for (const auto& d : dirs) {
+        if (!kcompat::exists(d / L"mod.json") || !kcompat::library_copy_of(d, "greeneye", ids).empty()) continue;
+        Entry e = read_mod(d, {}, true, "folder");
+        if (!seen.insert(kcompat::lower(e.id)).second) {
+            Log("%s: also in the profile, whose copy is used (%s skipped)", e.id.c_str(), path_utf8(d).c_str());
+            continue;
+        }
+        g_entries.push_back(std::move(e));
+    }
+}
+
+// Empty when the mods are the adapter's to start, else who has them.
+std::string take_claim() {
+    if (adapter::there(adapter::kReserved)) return {};  // dev/claim holds it for the adapter
+    bool already = false;
+    if (adapter::take(adapter::kLoader, &already)) return {};
+    if (!already) return "could not take Greeneye Loader's per-process claim";
+    return GetModuleHandleW(L"kiln-greeneye.dll")
+               ? "kiln-greeneye has already started the Greeneye mods (this Kiln does not hand them over to a mod)"
+               : "Greeneye Loader runs in this process and starts the Greeneye mods";
+}
+
+void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { hot::PollFromKiln(); }
+
+void start() {
+    const fs::path game = H.path(KILN_PATH_GAME);
+    const fs::path folder = game / L"greeneye";
+    g_state = H.state_dir();
+    std::error_code ec;
+    fs::create_directories(H.path(KILN_PATH_LOGS), ec);
+
+    g_idle = take_claim();
+    if (!g_idle.empty()) {
+        H.logf(KILN_LOG_WARN, "Greeneye Adapter %s starts nothing: %s", kPluginVersion, g_idle.c_str());
+        write_status();
+        return;
+    }
+    const kcompat::EnginePlan plan = kcompat::plan_engine(H, "greeneye");
+    find_mods(plan, folder);
+    if (g_entries.empty()) {
+        Log("Greeneye Adapter %s: no Greeneye mods (%s)", kPluginVersion, plan.note.c_str());
+        write_status();
+        return;
+    }
+    {
+        std::lock_guard lock(g_file_mu);
+        g_file = _wfsopen((H.path(KILN_PATH_LOGS) / L"greeneye-loader.log").c_str(), L"w", _SH_DENYWR);
+    }
+    g_hot = kcompat::exists(folder / L"hotreload.enable");
+    Log("Greeneye Adapter %s (GreeneyeHost API %u, as Greeneye Loader %s) on %s: %s; %zu mod(s)%s", kPluginVersion,
+        kGreeneyeApiVersion, kUpstreamVersion, g_side == KILN_SIDE_SERVER ? "the server" : "the client", plan.note.c_str(),
+        g_entries.size(), g_hot ? "; hot reload on (greeneye\\hotreload.enable)" : "");
+
+    g_hooks = kiln::hooks_v2(H.api);
+    g_gf = kcompat::gf::bind(H.api);
+    hot::Init(g_side == KILN_SIDE_SERVER ? kGreeneyeServer : kGreeneyeClient, with_slash(game), g_hot, kiln_code_reader(),
+              KILN_HOOKS_CODE_RANGE_MAX);
+    hot::SetNote(&note_jump);
+    if (g_hooks && g_hooks->raw_detour && g_hooks->revoke) hot::SetChain(&g_chain_fns);
+    hot::SetRevoke(&revoke_generation);
+    hot::SetRetry(&retry_idle);
+
+    size_t started = 0;
+    for (auto& e : g_entries) {
+        if (e.status != "candidate") {
+            Log("%s %s: %s", e.name.c_str(), e.version.c_str(), e.reason.c_str());
+            continue;
+        }
+        hot::ModInfo m;
+        m.id = e.id;
+        m.name = e.name;
+        m.version = e.version;
+        m.dir = with_slash(e.dir);
+        m.dll = e.dll.wstring();
+        {
+            std::lock_guard lock(g_mod_ids_mu);
+            m.index = g_mod_ids.size();
+            g_mod_ids.push_back(e.id);
+        }
+        bool ok = false;
+        const std::string line = hot::StartMod(m, &ok);
+        e.status = ok ? "started" : "failed";
+        if (!ok) e.reason = line;
+        started += ok;
+        Log("%s %s (%s): %s", e.name.c_str(), e.version.c_str(), e.origin.c_str(), line.c_str());
+    }
+    hot::InstallSafePoint();
+    hot::StartWatcher();
+    if (g_hot && g_side == KILN_SIDE_CLIENT) {
+        KilnHandle h = 0;
+        H.api->subscribe_world_tick(H.owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
+    }
+    Log("Greeneye Adapter: %zu of %zu Greeneye mod(s) started", started, g_entries.size());
+    write_status();
+}
+
+}  // namespace
+
+void Log(const char* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    const std::string s = kcompat::vformat(fmt, ap);
+    va_end(ap);
+    H.log(KILN_LOG_INFO, s);
+    file_line(s);
+}
+
+void ModLog(size_t index, const char* line) {
+    std::string id;
+    {
+        std::lock_guard lock(g_mod_ids_mu);
+        id = index < g_mod_ids.size() ? g_mod_ids[index] : std::string("?");
+    }
+    H.mod_log(KILN_LOG_INFO, id, line);
+    file_line("  " + id + ": " + line);
+}
+
+std::string Narrow(const std::wstring& w) { return to_utf8(w); }
+std::wstring Wide(const std::string& s) { return to_wide(s); }
+
+}  // namespace kgreeneye
+
+// The bridge Greeneye mods reach Kiln through (kiln_greeneye.h), answered for the generations the adapter started. Mods look
+// it up in kiln-greeneye.dll; their GetProcAddress is answered with this one (imports/).
+extern "C" __declspec(dllexport) KilnResult KILN_CALL kiln_greeneye_bridge(const void* token, KilnGreeneyeBridge* out) {
+    using namespace kgreeneye;
+    return bridge::answer(token, out, H.api, &hot::ModOfToken, [](const void* t, const std::string&, KilnOwner* o) {
+        return hot::OwnerOfToken(t, o, &generation_owner);
+    });
+}
+
+extern "C" __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ctx) {
+    using namespace kgreeneye;
+    if (!ctx || ctx->size < sizeof(KilnNativeContext) || !ctx->api) return KILN_NATIVE_INIT_UNSUPPORTED;
+    H.api = ctx->api;
+    H.owner = ctx->owner;
+    g_side = ctx->side;
+    if (ctx->api->size < offsetof(KilnApi, session) + sizeof(void*)) {
+        H.log(KILN_LOG_WARN, "Greeneye Adapter needs a newer Kiln");
+        return KILN_NATIVE_INIT_UNSUPPORTED;
+    }
+    if (!ctx->hooks_enabled) {
+        H.log(KILN_LOG_WARN, "Greeneye Adapter starts nothing: Kiln hooks nothing in this start (safe idle)");
+        return KILN_NATIVE_INIT_OK;
+    }
+    start();
+    return KILN_NATIVE_INIT_OK;
+}
