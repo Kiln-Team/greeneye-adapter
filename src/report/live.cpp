@@ -19,6 +19,7 @@ constexpr DWORD kEvery = 2000;  // ms between looks at the record
 
 Source g_source;
 uint64_t g_revision = 0;
+bool g_unwritten = false;                       // the last report did not reach its file: somebody had it open just then
 std::map<std::string, unsigned> g_generations;  // by mod id, as last written
 std::map<std::string, std::string> g_lines;     // by mod id, as last logged
 
@@ -121,8 +122,9 @@ void write(const std::vector<Mod>& mods) {
     const nlohmann::json doc = build(header(), mods, record::snapshot(), knowledge(), env());
     // A path or a text of the mod's that is no UTF-8 must not stop the report.
     const std::string text = doc.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
-    if (!kcompat::write_file_atomic(g_source.file, text) && g_source.log)
-        g_source.log("cannot write " + kcompat::path_utf8(g_source.file));
+    const bool failed = !kcompat::write_file_atomic(g_source.file, text);
+    if (failed && !g_unwritten && g_source.log) g_source.log("cannot write " + kcompat::path_utf8(g_source.file) + "; trying again");
+    g_unwritten = failed;
     for (const nlohmann::json& mod : doc["mods"]) {
         if (mod.value("status", std::string()) != "started") continue;
         std::string said = line(mod);
@@ -133,7 +135,7 @@ void write(const std::vector<Mod>& mods) {
 }
 
 void look() {
-    if (!g_source.reloads && record::revision() == g_revision) return;
+    if (!g_source.reloads && !g_unwritten && record::revision() == g_revision) return;
     const std::vector<Mod> mods = g_source.mods();
     bool reloaded = false;
     for (const Mod& m : mods) {
@@ -142,7 +144,7 @@ void look() {
         reloaded = true;
         if (m.index >= 0) imports::settle(static_cast<size_t>(m.index));  // what its new start left open
     }
-    if (reloaded || record::revision() != g_revision) write(mods);
+    if (reloaded || g_unwritten || record::revision() != g_revision) write(mods);
     if (reloaded && g_source.reloaded) g_source.reloaded();
 }
 

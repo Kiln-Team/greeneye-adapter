@@ -205,15 +205,21 @@ int main() {
           "no address of this computer in the report");
     check(g_said.size() == 1 && g_said[0] == "Test Mod 1.0: 0 of 1 place by Kiln name; 2 code patches", "one line in the log");
 
+    // Somebody (the launcher, a virus scanner) has the file open just when it is replaced.
+    const HANDLE open = CreateFileW(source.file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     g_generation = 2;
+    for (int i = 0; i < 500 && !g_reloaded; ++i) Sleep(20);
+    const json held = read_report(source.file);
+    check(open != INVALID_HANDLE_VALUE && held.is_object() && held["mods"][0]["generation"] == 1,
+          "a report somebody is reading stays whole");
+    CloseHandle(open);
     for (int i = 0; i < 50 && doc["mods"][0].value("generation", 0) != 2; ++i) {
         Sleep(200);
         if (json next = read_report(source.file); next.is_object()) doc = std::move(next);
     }
-    for (int i = 0; i < 50 && !g_reloaded; ++i) Sleep(20);
     check(g_reloaded == 1, "the reload is told, once");
     check(doc["mods"][0]["generation"] == 2 && doc["mods"][0]["places"].empty() && doc["mods"][0]["codeChanges"].size() == 2,
-          "written again after a reload, by the adapter's own thread");
+          "written after a reload, by the adapter's own thread, once the file is free again");
 
     // A mod stops a thread while it writes, and that thread holds the adapter's lock just then: nobody waits for it.
     using Stopped = bool (*)(HANDLE, uint8_t*);
