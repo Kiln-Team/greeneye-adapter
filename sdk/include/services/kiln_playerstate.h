@@ -22,6 +22,7 @@ extern "C" {
 #define KILN_PLAYERSTATE_SLOTS 24u
 #define KILN_PLAYERSTATE_CLIENT_ACTIONS 48u
 #define KILN_PLAYERSTATE_KNOWN_CLIENT_ACTIONS 23u /* KilnPlayerSnapshot.known bit: client_versions was read */
+#define KILN_PLAYERSTATE_KNOWN_SEEKS_GROUND 24u   /* KilnPlayerSnapshot.known bit: see KILN_PLAYERSTATE_WANT_GROUND (since 1.0) */
 
 /* scan() want mask: what to read. Each component read is a cost, so ask for what you need. */
 enum {
@@ -31,6 +32,10 @@ enum {
     KILN_PLAYERSTATE_WANT_BASE_ZONE = 1u << 3, /* in_base (kiln.build's base list, the player's position) */
     KILN_PLAYERSTATE_WANT_MOTION = 1u << 4, /* DynamicLocomotion, PlayerState */
     KILN_PLAYERSTATE_WANT_INPUT = 1u << 5,  /* PlayerInput (held inputs, client UI flags, client action versions), ActorInput */
+    KILN_PLAYERSTATE_WANT_GROUND = 1u << 6, /* since 1.0: sets known's bit KNOWN_SEEKS_GROUND on a body the game looks for ground
+                                               under, so that a missing Grounded flag means something. Not on a villager (the
+                                               game raises no Grounded on one who stands) nor, on a server, on a body without a
+                                               MovementCollider. An older service leaves the bit clear */
 };
 
 /* KilnPlayerSnapshot.world */
@@ -279,6 +284,10 @@ typedef struct KilnPlayerStateStatus {
     char detail[160];    /* what did not resolve */
 } KilnPlayerStateStatus;
 
+/* auto_collect's answer and set_auto_collect's modes (since 1.0) */
+enum { KILN_AUTO_COLLECT_ON = 0x01u, KILN_AUTO_COLLECT_HELD = 0x02u };
+enum { KILN_AUTO_COLLECT_MODE_OWN = 0, KILN_AUTO_COLLECT_MODE_OFF = 1, KILN_AUTO_COLLECT_MODE_ON = 2 };
+
 typedef struct KilnPlayerStateApi {
     KilnServiceHeader header;
     KilnResult(KILN_CALL* status)(KilnPlayerStateStatus* out);
@@ -397,6 +406,19 @@ typedef struct KilnPlayerStateApi {
      * connection (else KILN_ERR_NOT_FOUND, as for a player who is not in game). */
     KilnResult(KILN_CALL* release_gear_visibility)(KilnOwner owner, KilnEntity entity,
                                                    const KilnPlayerInputSession* session, uint32_t mask);
+    /* ---- since 1.0: check header.size ----
+     * The player's own game option "auto-collect loose loot" (PlayerSettingFlags.AutoCollectLooseLoot), which the client
+     * sends with its input and the server's area-loot step reads. Server world thread, outside a program.
+     * auto_collect: *out = KILN_AUTO_COLLECT_ON when the server collects for this player, plus KILN_AUTO_COLLECT_HELD
+     * when set_auto_collect decides it.
+     * set_auto_collect: KILN_AUTO_COLLECT_MODE_OFF / _ON holds the option in the server's copy of the player's settings
+     * until _OWN, the player leaving, the world stopping or the calling owner unloading; the player's own menu and saved
+     * settings are not touched. The last call decides. A non-NULL session must match the live connection.
+     * Both: KILN_ERR_NOT_FOUND for a player who is not in game; KILN_ERR_UNAVAILABLE when this game build lacks the
+     * setting (set also when Kiln could not place its hold point). */
+    KilnResult(KILN_CALL* auto_collect)(KilnEntity entity, uint32_t* out);
+    KilnResult(KILN_CALL* set_auto_collect)(KilnOwner owner, KilnEntity entity, const KilnPlayerInputSession* session,
+                                            uint32_t mode);
 } KilnPlayerStateApi;
 
 #ifdef __cplusplus
