@@ -503,6 +503,20 @@ static void reporting(const char* knowledge_dir) {
               refused.find('\n') == std::string::npos && said.size() == 4,
           "what the Gate does not take is one line");
 
+    // A call taken through Kiln's wrapper on it: the game's own, whatever the adapter wrote over Kiln's call since.
+    record::clear();
+    p = place("named", 1, record::Route::Call, base + 0x2300, true);
+    p.function = base + 0x4000;
+    record::placed(p);
+    const uint8_t later[4] = {9, 9, 9, 9};
+    report::wrote(base + 0x2301, later, 4);
+    const json named =
+        report::build(header, {{"named", "Named", "1", "started", "", 1, 0}}, record::snapshot(), knowledge, env)["mods"][0];
+    check(named["places"].size() == 1 && named["places"][0]["route"] == "named call" &&
+              named["places"][0]["where"] == "one call of ui.hintRow in world.playerSystem" && named["places"][0]["before"] == "game",
+          "a named call in the report");
+    check(report::line(named).find("1 of 1 place by Kiln name (1 single call)") != std::string::npos, "and in the mod's line");
+
     // The files the DLL carries parse, and the report takes every one of them.
     if (!knowledge_dir) return;
     json all = json::array();
