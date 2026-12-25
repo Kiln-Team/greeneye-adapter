@@ -98,6 +98,9 @@ game\k:
     GAME 52
     GAME 53
     GAME 54
+    GAME 55
+    GAME 56
+    GAME 57
     .p2align 4
     .globl game_leaf
     .def game_leaf
@@ -167,7 +170,7 @@ game_ui_loop:
 DECL(1) DECL(2) DECL(3) DECL(4) DECL(5) DECL(6) DECL(7) DECL(8) DECL(9) DECL(10) DECL(11) DECL(12) DECL(13) DECL(14)
 DECL(15) DECL(16) DECL(17) DECL(18) DECL(19) DECL(20) DECL(21) DECL(22) DECL(23) DECL(24) DECL(25) DECL(26)
 DECL(27) DECL(28) DECL(29) DECL(31) DECL(32) DECL(38) DECL(39)
-DECL(46) DECL(47) DECL(48) DECL(49) DECL(50) DECL(51) DECL(52) DECL(53) DECL(54)
+DECL(46) DECL(47) DECL(48) DECL(49) DECL(50) DECL(51) DECL(52) DECL(53) DECL(54) DECL(55) DECL(56) DECL(57)
 extern "C" uint64_t game_leaf(uint64_t, uint64_t);  // no unwind data
 extern "C" void game_stub();
 extern "C" void game_ui_loop(void*);
@@ -188,6 +191,7 @@ SITE(31, 31)
 SITE(32, 32) CALLER(33) CALLER(34) CALLER(35) CALLER(36) CALLER(37) SITE(38, 38) SITE(39, 39) CALLER(40) CALLER(41) CALLER(42)
 CALLER(43) CALLER(44) CALLER(45)
 SITE(46, 46) SITE(47, 47) SITE(48, 48) SITE(49, 49) SITE(50, 50) SITE(51, 51) SITE(52, 52) SITE(53, 53) SITE(54, 54)
+SITE(55, 55) SITE(56, 56) SITE(57, 57)
 __declspec(noinline) uint64_t site_stub(uint64_t a, uint64_t b) {
     return reinterpret_cast<uint64_t (*)(uint64_t, uint64_t)>(&game_stub)(a, b) + 1;
 }
@@ -199,7 +203,8 @@ const Fn g_sites[] = {nullptr, &site1, &site2, &site3, &site4, &site5, &site6, &
                       &site12, &site13, &site14, &site15, &site16, &site17, &site18, &site19, &site20, &site21, &site22,
                       &site23, &site24, &site25, &site26, &site27, &site28, &site29, &site30, &site31, &site32, &site33,
                       &site34, &site35, &site36, &site37, &site38, &site39, &site40, &site41, &site42, &site43, &site44,
-                      &site45, &site46, &site47, &site48, &site49, &site50, &site51, &site52, &site53, &site54};
+                      &site45, &site46, &site47, &site48, &site49, &site50, &site51, &site52, &site53, &site54,
+                      &site55, &site56, &site57};
 uint64_t want(int k, uint64_t a = 2, uint64_t b = 3) { return ((a * 7 + b + k) ^ 0x5A5Aull) + k; }
 
 // The call in site function `site` and where it goes, read from the code at run time.
@@ -535,6 +540,7 @@ KilnResult chain_place(const std::string& id, const place::Spot& spot, void* fn,
     return g_placer.place(it == g_owners.end() ? 3 : it->second, id, spot, fn, original, out);
 }
 void chain_remove(const place::Chained& c) { g_placer.remove(c); }
+bool chain_kilns(uintptr_t at, size_t n) { return g_placer.kilns(at, n); }
 
 struct Note {
     std::string mod;
@@ -1114,6 +1120,73 @@ void brought() {
     check(row("brought-dead", Route::Refused, t, t, "revoked"), "recorded as refused", rows("brought-dead"));
 }
 
+// greeneye\hooks.txt, Greeneye Loader 1.2.4's list of the places patched for the mods and what was there before.
+void hook_list() {
+    std::puts("== hooks.txt");
+    static uint8_t* t;
+    void* original = nullptr;
+    KilnHandle handle = 0;
+    auto kiln_mod_hooks = [&](uint8_t* at) {
+        return install(reinterpret_cast<uintptr_t>(at), 0, "a Kiln mod", reinterpret_cast<void*>(&game_leaf), &original, &handle) ==
+               KILN_OK;
+    };
+    // a Kiln mod has the function first, and the mod's hook joins the chain
+    t = callee(55);
+    gh::Mod joins("list-joins");
+    check(kiln_mod_hooks(t) && joins.start([](const GreeneyeHost* h) { return D<40>::hook(h, t); }), "after a Kiln mod's hook");
+    // another module's "jmp [rip+x]" is there first, into kernel32; no room in Kiln's chain: Greeneye's own jump behind it
+    static void* elsewhere = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetTickCount64"));
+    static uint8_t* cell = nullptr;
+    t = callee(56);
+    cell = jumppatch::AllocNear(t, 8);
+    std::memcpy(cell, &elsewhere, 8);
+    uint8_t jump[6] = {0xFF, 0x25};
+    const auto rel = static_cast<int32_t>(cell - (t + 6));
+    std::memcpy(jump + 2, &rel, 4);
+    DWORD old = 0;
+    VirtualProtect(t, sizeof jump, PAGE_EXECUTE_READWRITE, &old);
+    std::memcpy(t, jump, sizeof jump);
+    VirtualProtect(t, sizeof jump, old, &old);
+    gh::Mod behind("list-behind");
+    g_pad_targets = 512;
+    check(behind.start([](const GreeneyeHost* h) { return D<41>::hook(h, t); }), "after another module's jump");
+    // Kiln's hook first, and an own jump in front of it
+    g_pad_targets = 0;
+    t = callee(57);
+    bring(t, loads_mine());
+    gh::Mod front("list-front");
+    check(kiln_mod_hooks(t) && front.start([](const GreeneyeHost* h) { return D<42>::hook(h, t, g_code, g_size); }),
+          "an own jump in front of a Kiln mod's hook");
+
+    wchar_t temp[MAX_PATH];
+    GetTempPathW(MAX_PATH, temp);
+    hot::g_gameDir = temp + (L"greeneye-adapter-hook-list-" + std::to_wstring(GetCurrentProcessId())) + L"\\";
+    CreateDirectoryW(hot::g_gameDir.c_str(), nullptr);
+    hot::WriteHookList();
+    std::string list;
+    if (FILE* f = _wfopen((hot::g_gameDir + L"greeneye\\hooks.txt").c_str(), L"r")) {
+        char buf[4096];
+        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) != 0;) list.append(buf, n);
+        std::fclose(f);
+    }
+    const auto base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+    const auto line = [&](int k) {
+        char at[32];
+        std::snprintf(at, sizeof at, "exe+0x%06llx  ", static_cast<unsigned long long>(callee(k) - base));
+        const size_t from = list.find(at);
+        return from == std::string::npos ? std::string() : list.substr(from, list.find('\n', from) - from);
+    };
+    check(list.starts_with("# Every place in the game's code patched for a Greeneye mod at game start (Greeneye Adapter)"),
+          "the file says what it is", list.substr(0, 120));
+    check(line(55).ends_with("hook 16 bytes  list-joins"), "a hook in Kiln's chain has no note about Kiln's hook", line(55));
+    check(line(56).find("list-behind  << patched before us (goes into ") != std::string::npos, "another module's jump is named",
+          line(56));
+    check(line(57).ends_with("list-front  << patched before us (Kiln's hook: the mod's jump goes in front of it)"),
+          "an own jump over Kiln's hook says so", line(57));
+    check(list.find("Greeneye Adapter (the reload safe point)") != std::string::npos, "and the adapter's own hook is in it");
+    check(list.find("hooks_test_dll.dll+0x") != std::string::npos, "a place in another DLL is named by it");
+}
+
 void ui_loop() {
     std::puts("== the adapter's own safe point");
     hot::InstallSafePoint();
@@ -1296,7 +1369,7 @@ int main() {
     g_placer.use({&g_hooks, &g_gf, kgreeneye::wrap::find(&g_gf), &names::table()});
 
     hot::Init(kGreeneyeClient, L"", true, nullptr, 0);
-    static const hot::ChainFns fns{&chain_place, &chain_remove};
+    static const hot::ChainFns fns{&chain_place, &chain_remove, &chain_kilns};
     hot::SetChain(&fns);
     hot::SetNote(&note);
     hot::g_starting = false;  // every scenario's mods start before the reload watcher would
@@ -1315,6 +1388,7 @@ int main() {
     ui_loop();
     while_starting();
     writing();
+    hook_list();
     reserve();
     check(g_pointer != nullptr, "game11's pointer stays");
     std::printf("hooks_hot_test: %d passed, %d failed\n", g_pass, g_fail);

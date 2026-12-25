@@ -89,7 +89,8 @@ KilnResult chain_place(const std::string& id, const place::Spot& spot, void* fn,
     return g_placer.place(owner ? owner : H.owner, id, spot, fn, original, out);
 }
 void chain_remove(const place::Chained& link) { g_placer.remove(link); }
-const hot::ChainFns g_chain_fns{&chain_place, &chain_remove};
+bool chain_kilns(uintptr_t at, size_t n) { return g_placer.kilns(at, n); }
+const hot::ChainFns g_chain_fns{&chain_place, &chain_remove, &chain_kilns};
 
 // One generation's own owner (bridge.h): the sub-owner's name, but its own lifetime.
 KilnOwner generation_owner(const std::string& id) { return kcompat::gate::plain_owner(H.api, "greeneye", id); }
@@ -405,6 +406,8 @@ void start(bool hooks) {
         g_log_file = H.path(KILN_PATH_LOGS) / L"greeneye-loader.log";
         g_file = _wfsopen(g_log_file.c_str(), L"w", _SH_DENYWR);
     }
+    // what a later copy of Greeneye Loader (1.2.4 and newer) says it leaves the mods to
+    SetEnvironmentVariableA("GREENEYE_LOADER", (std::string(kUpstreamVersion) + " as " + kPluginId).c_str());
     g_hot = kcompat::exists(folder / L"hotreload.enable");
     Log("Greeneye Adapter %s (GreeneyeHost API %u, as Greeneye Loader %s) on %s: %s; %zu mod(s)%s", kPluginVersion,
         kGreeneyeApiVersion, kUpstreamVersion, g_side == KILN_SIDE_SERVER ? "the server" : "the client", plan.note.c_str(),
@@ -459,6 +462,7 @@ void start(bool hooks) {
         Log("%s %s (%s): %s", e.name.c_str(), e.version.c_str(), e.origin.c_str(), line.c_str());
     }
     hot::InstallSafePoint();
+    hot::WriteHookList();
     hot::StartWatcher();
     if (g_hot && g_side == KILN_SIDE_CLIENT) {
         KilnHandle h = 0;

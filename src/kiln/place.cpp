@@ -134,6 +134,14 @@ KilnResult Placer::place_call(KilnOwner owner, const std::string& mod_id, const 
 // The tries for a write Kiln could not check (a thread stood in the bytes, or one could not be read).
 constexpr int kTries = 5;
 
+bool Placer::kilns(uintptr_t at, size_t n) const {
+    const KilnHooksApi* h = kiln_.hooks;
+    uint32_t state = 0;
+    uint64_t generation = 0;
+    return h && h->header.size >= offsetof(KilnHooksApi, code_state) + sizeof(h->code_state) && h->code_state &&
+           h->code_state(at, n, &state, &generation) == KILN_OK && state == KILN_CODE_MANAGED;
+}
+
 KilnResult Placer::place_brought(KilnOwner owner, const Spot& spot, const KilnHookOrder& order, bool listed, void* fn,
                                  void** original, Chained* out) {
     const KilnHooksApi* h = kiln_.hooks;
@@ -141,10 +149,7 @@ KilnResult Placer::place_brought(KilnOwner owner, const Spot& spot, const KilnHo
         return out->why = "brings its own first instructions, and this Kiln does not take them", KILN_ERR_UNAVAILABLE;
     // A function Kiln already hooks keeps its own instructions, and so does one that has any jump on it under Greeneye's own
     // hooks: the call goes on through the hook that is there.
-    uint32_t state = 0;
-    uint64_t generation = 0;
-    const bool hooked = h->header.size >= offsetof(KilnHooksApi, code_state) + sizeof(h->code_state) && h->code_state &&
-                        h->code_state(spot.target, spot.replaced, &state, &generation) == KILN_OK && state == KILN_CODE_MANAGED;
+    const bool hooked = kilns(spot.target, spot.replaced);
     KilnResult rc = KILN_OK;
     for (int i = 0; i < kTries; ++i) {
         rc = h->raw_detour_ex(owner, spot.target, &order, fn, original, spot.prologue.data(), spot.prologue.size(), spot.replaced,

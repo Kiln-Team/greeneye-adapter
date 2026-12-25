@@ -60,6 +60,10 @@ void InstallSafePoint();
 // Loads and starts the first generation of a mod. Returns a line for the log; ok = it runs.
 std::string StartMod(const ModInfo& mod, bool* ok);
 
+// After every mod started (and the adapter's safe point): greeneye\hooks.txt, every place patched for a Greeneye mod and
+// what was there before, in Greeneye Loader 1.2.4's format.
+void WriteHookList();
+
 // After every mod started: the reload watcher (hot reload only).
 void StartWatcher();
 
@@ -109,9 +113,12 @@ void SetRetry(RetryFn fn);
 using PlaceFn = KilnResult (*)(const std::string& mod_id, const kgreeneye::place::Spot& spot, void* fn, void** original,
                                kgreeneye::place::Chained* out);
 using RemoveFn = void (*)(const kgreeneye::place::Chained& link);
+// Is every byte in [at, at + n) that differs from the exe file's a hook or patch of Kiln's (kiln.hooks code_state)?
+using KilnsFn = bool (*)(uintptr_t at, size_t n);
 struct ChainFns {
     PlaceFn place;
     RemoveFn remove;
+    KilnsFn kilns = nullptr;
 };
 void SetChain(const ChainFns* fns);
 

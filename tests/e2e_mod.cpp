@@ -4,6 +4,7 @@
 // instead, with E2E_FAIL its start says no.
 #include <greeneye/greeneye.h>
 
+#include <cstdio>
 #include <cstring>
 
 #include "kiln_greeneye.h"
@@ -55,6 +56,9 @@ GREENEYE_MOD_START {
     KilnGreeneyeBridge b{};
     b.size = sizeof b;
     if (bridge && bridge(host->token, &b) == KILN_OK) b.api->log(b.owner, KILN_LOG_INFO, KilnStr{"over the bridge", 15});
+    char loader[128];
+    snprintf(loader, sizeof loader, "e2e mod runs under %s", greeneye::LoaderName(host));
+    host->log(loader);
     host->log("e2e mod is up");
     return true;
 }

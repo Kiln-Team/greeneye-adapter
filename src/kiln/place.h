@@ -103,6 +103,8 @@ public:
     // wrapper on that one call (Call) or nothing, and the caller goes on to the other ways. KILN_OK: *original (the
     // continuation) is written before the hook can be reached, *out says what it is. KILN_ERR_REVOKED: the owner was
     // revoked. Anything else: Kiln takes no hook there, out->why saying why.
+    // Every byte in [at, at + n) that differs from the exe file's is a hook or patch of Kiln's. False when Kiln cannot say.
+    bool kilns(uintptr_t at, size_t n) const;
     KilnResult place(KilnOwner owner, const std::string& mod_id, const Spot& spot, void* fn, void** original, Chained* out);
     void remove(const Chained& c);
 

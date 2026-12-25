@@ -311,7 +311,7 @@ static int start_adapter() {
     return init ? init(&ctx) : -1;
 }
 
-static void lay_out() {
+static void lay_out(int api_of_mod = 3) {
     std::error_code ec;
     fs::remove_all(g_game, ec);
     for (const char* id : {"e2e-crash", "e2e-fail", "e2e-mod"}) {
@@ -320,7 +320,8 @@ static void lay_out() {
         std::string built = id;
         built[3] = '_';  // e2e-mod is built as e2e_mod.dll
         fs::copy_file(built + ".dll", dir / (std::string(id) + ".dll"));
-        std::ofstream(dir / "mod.json") << json{{"id", id}, {"name", id}, {"version", "1.2"}, {"side", "both"}, {"api", 2}};
+        std::ofstream(dir / "mod.json") << json{{"id", id}, {"name", id}, {"version", "1.2"}, {"side", "both"},
+                                              {"api", id == std::string("e2e-mod") ? api_of_mod : 2}};
     }
     std::ofstream(g_game / "greeneye" / "hotreload.enable");
 }
@@ -343,6 +344,14 @@ static void run() {
           "greeneye.json: the other one runs, one hook through Kiln and one of its own");
     check(logged("greeneye:e2e-mod|over the bridge"), "the mod found the bridge and has an owner of its own");
     check(logged("[greeneye:e2e-mod] e2e mod is up"), "the mod's own line is in the log");
+    check(logged("e2e mod runs under Greeneye Adapter ") && logged(" (Kiln)"), "a mod for API 3 is told who runs it");
+    char set[64] = {};
+    GetEnvironmentVariableA("GREENEYE_LOADER", set, sizeof set);
+    check(std::string(set) == "1.2.4 as greeneye-adapter", "and a later Greeneye Loader finds who has the mods");
+    const std::string hooks = text_of(g_game / "greeneye/hooks.txt");
+    check(hooks.find("(Greeneye Adapter)") != std::string::npos && hooks.find("call  5 bytes  e2e-mod") != std::string::npos &&
+              hooks.find("hook 16 bytes  e2e-mod") != std::string::npos && hooks.find("<<") == std::string::npos,
+          "greeneye/hooks.txt lists what was patched, with nothing before it");
 
     check(game_step(5, kSecret) == 15 + 0x117B2A + 1000, "the hooked function runs the mod and the game's code");
     check(game_frame() == 0x11223344 + 7 + 100, "the redirected call too");
@@ -389,13 +398,13 @@ static void run() {
 }
 
 static void no_guard() {
-    lay_out();
+    lay_out(2);
     fs::remove_all(g_game / "greeneye/e2e-crash");
     g_has_guard = false;
     check(start_adapter() == KILN_NATIVE_INIT_OK, "the adapter starts");
     const json status = json_of(g_game / "kiln/state/greeneye.json");
     check(mod_of(status, "e2e-mod").value("status", "") == "started" && status.value("started", 0) == 1 && g_guarded.empty(),
-          "a Kiln without the guard: the mods simply start");
+          "a Kiln without the guard: the mods simply start, one for API 2 too");
 }
 
 // Somebody else runs the mods. `host`: whom Kiln chose (null: it cannot say). `loader`: Greeneye Loader was first. `why`: a part
