@@ -56,6 +56,22 @@ uintptr_t Table::address_of(std::string_view id) const {
     return it == addresses_.end() ? 0 : it->second;
 }
 
+void Table::read_calls(Symbol symbol, const KilnCall* calls, size_t n) {
+    calls_.clear();
+    if (!symbol) return;
+    calls_.reserve(n);
+    for (size_t i = 0; i < n; ++i) {
+        uintptr_t address = 0;
+        if (symbol(KilnStr{calls[i].symbol, std::strlen(calls[i].symbol)}, &address) == KILN_OK && address)
+            calls_.emplace(address, calls[i].name);
+    }
+}
+
+const char* Table::call_at(uintptr_t address) const {
+    const auto it = calls_.find(address);
+    return it == calls_.end() ? nullptr : it->second;
+}
+
 Table& table() {
     static Table t;
     return t;

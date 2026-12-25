@@ -422,7 +422,8 @@ void start(bool hooks) {
     g_hooks = kiln::hooks_v2(H.api);
     g_gf = kcompat::gf::bind(H.api);
     names::table().read(g_gf);
-    Log("Kiln lists %zu functions of this game by name", names::table().size());
+    if (H.api->size >= offsetof(KilnApi, symbol) + sizeof(H.api->symbol)) names::table().read_calls(H.api->symbol);
+    Log("Kiln lists %zu functions of this game by name, and %zu single calls", names::table().size(), names::table().calls());
     g_placer.use({g_hooks, g_gf, wrap::find(g_gf), &names::table()});
     hot::Init(g_side == KILN_SIDE_SERVER ? kGreeneyeServer : kGreeneyeClient, with_slash(game), g_hot, kiln_code_reader(),
               KILN_HOOKS_CODE_RANGE_MAX);
