@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The Greeneye mod of e2e_test.cpp, written as the real ones are: it finds its places by pattern, hooks a function, redirects
-// a call, changes a byte of code by itself and asks for the bridge. Built twice: with E2E_CRASH it closes the game instead.
+// a call, changes a byte of code by itself and asks for the bridge. Built three times: with E2E_CRASH it closes the game
+// instead, with E2E_FAIL its start says no.
 #include <greeneye/greeneye.h>
 
 #include <cstring>
@@ -28,6 +29,9 @@ static uint32_t on_leaf(uint32_t a) {
 GREENEYE_MOD_START {
 #ifdef E2E_CRASH
     TerminateProcess(GetCurrentProcess(), 77);
+    return false;
+#endif
+#ifdef E2E_FAIL
     return false;
 #endif
     if (!greeneye::HostHasHooks(host)) return false;

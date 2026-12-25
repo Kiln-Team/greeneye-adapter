@@ -11,7 +11,8 @@ Greeneye Loader and of kiln-greeneye, the host Kiln brings along for these mods.
 - Puts their hooks into Kiln's own wherever Kiln can hook the place, so Kiln mods and Greeneye mods can work on the same
   function of the game. Where it can't, the mod gets the jump Greeneye Loader would have written.
 - Tells Kiln which mod changed which place in the game's code, also when the mod did it by itself.
-- Leaves a mod out that closed the game while starting, until its DLL changes.
+- Writes each mod's start down for Kiln's crash guard, as kiln-greeneye does: a mod that took the game down while it
+  started is skipped until its DLL changes or "Try again" on the Mods page.
 - Writes down what each mod does (see "The report").
 
 ## What it doesn't do
@@ -46,7 +47,6 @@ On Linux, with clang, CMake, Ninja and the Windows SDK from xwin:
 | `tests/hooks.sh` | Where hooks go, `find` and `read`, hot reload | Wine, xwin, clang |
 | `tests/record_win.sh` | A mod's imports, its code changes and the report file | Wine, xwin |
 | `tests/record.sh` | The record, the report, the bridge, `tools/knowledge.py` | clang, Python |
-| `tests/crash_guard.sh` | The crash guard | clang |
 
 On the Kiln machines these go through `tools/run exec`; the line for it is at the top of each script.
 
@@ -56,7 +56,7 @@ Kiln hands the mods to the adapter because its `native.json` says `"hosts": ["gr
 ## Where things are
 
 - `src/main.cpp`: finds and starts the mods, logs and state files.
-- `src/host/`: the loader's API, hooks, hot reload, crash guard. From Kiln's kiln-greeneye and Greeneye Loader (both MIT).
+- `src/host/`: the loader's API, hooks, hot reload. From Kiln's kiln-greeneye and Greeneye Loader (both MIT).
 - `src/kiln/`: Kiln's names for the game's functions, and where a hook goes.
 - `src/imports/`: a mod's imports and its own changes of the game's code. `src/record.*`, `src/report/`: the report.
 - `src/compat/`: Kiln's shared helpers for hosted loaders. `sdk/`: Kiln's native SDK (`tools/sync-kiln.sh`).

@@ -13,7 +13,6 @@ include("${KILN_SDK_DIR}/cmake/KilnPlugin.cmake")
 kiln_plugin(greeneye-adapter
     src/main.cpp
     src/record.cpp
-    src/host/crash_guard.cpp
     src/host/hot.cpp
     src/kiln/callgraph.cpp
     src/kiln/module_start.cpp

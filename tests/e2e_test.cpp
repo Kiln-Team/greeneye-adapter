@@ -4,6 +4,7 @@
 //   crash   a mod closes the game while it starts (exit code 77)
 //   run     the next start leaves that mod out; the other one starts, works, is reloaded; both state files; no secrets
 //   aside   somebody else holds the Greeneye mods: nothing starts, and the first state file stays as it is
+//   no-guard  a Kiln without kiln.start_guard: the mods simply start
 #include <windows.h>
 
 #include <cstdio>
@@ -19,6 +20,7 @@
 #include "nlohmann/json.hpp"
 #include "services/kiln_gate_functions.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_start_guard.h"
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
@@ -204,6 +206,37 @@ static KilnResult KILN_CALL f_wrap(KilnOwner owner, uint32_t stable_id, const Ki
 static KilnResult KILN_CALL f_unsubscribe(KilnHandle) { return KILN_OK; }
 static KilnResult KILN_CALL f_resolve(uintptr_t, char*, size_t, size_t*) { return KILN_ERR_NOT_FOUND; }
 
+// Kiln's crash guard, with a file for each start beside the game: one that is still there belongs to a start that never
+// returned.
+static bool g_has_guard = true;
+static std::vector<std::string> g_guarded;  // "begin <kind>:<id> <file>" and "end <kind>:<id>"
+static std::map<uint64_t, std::string> g_starting;
+static KilnResult KILN_CALL s_begin(const KilnStartMod* m, uint64_t* ticket, uint32_t* skip) {
+    const std::string kind(m->kind.ptr, m->kind.len), id(m->id.ptr, m->id.len);
+    const fs::path mark = g_game / "guard" / (kind + "-" + id);
+    *ticket = 0, *skip = 0;
+    if (fs::exists(mark)) return *skip = KILN_START_SKIPPED_CRASHED, KILN_OK;
+    std::error_code ec;
+    fs::create_directories(mark.parent_path(), ec);
+    std::ofstream(mark) << 1;
+    const std::string file = m->file_count == 1 ? std::string(m->files[0].ptr, m->files[0].len) : std::string();
+    g_guarded.push_back("begin " + kind + ":" + id + " " + file.substr(file.find_last_of("/\\") + 1));
+    *ticket = g_guarded.size();
+    g_starting[*ticket] = kind + ":" + id;
+    return KILN_OK;
+}
+static KilnResult KILN_CALL s_end(uint64_t ticket) {
+    const auto it = g_starting.find(ticket);
+    if (it == g_starting.end()) return KILN_OK;
+    std::string name = it->second;
+    g_guarded.push_back("end " + name);
+    name[name.find(':')] = '-';
+    std::error_code ec;
+    fs::remove(g_game / "guard" / name, ec);
+    g_starting.erase(it);
+    return KILN_OK;
+}
+
 static const void* KILN_CALL k_service(KilnStr name, uint32_t) {
     static KilnHooksApi hooks{};
     hooks.header = {sizeof hooks, KILN_HOOKS_VERSION};
@@ -220,7 +253,12 @@ static const void* KILN_CALL k_service(KilnStr name, uint32_t) {
     functions.resolve_address = &f_resolve;
     functions.wrap = &f_wrap;
     functions.unsubscribe = &f_unsubscribe;
+    static KilnStartGuardApi guard{};
+    guard.header = {sizeof guard, KILN_START_GUARD_VERSION};
+    guard.begin = &s_begin;
+    guard.end = &s_end;
     const std::string service(name.ptr, name.len);
+    if (service == KILN_START_GUARD_SERVICE) return g_has_guard ? &guard : nullptr;
     return service == KILN_HOOKS_SERVICE ? static_cast<const void*>(&hooks)
          : service == KILN_GATE_FUNCTIONS_SERVICE ? &functions : nullptr;
 }
@@ -276,10 +314,12 @@ static int start_adapter() {
 static void lay_out() {
     std::error_code ec;
     fs::remove_all(g_game, ec);
-    for (const char* id : {"e2e-crash", "e2e-mod"}) {
+    for (const char* id : {"e2e-crash", "e2e-fail", "e2e-mod"}) {
         const fs::path dir = g_game / "greeneye" / id;
         fs::create_directories(dir);
-        fs::copy_file(id == std::string("e2e-mod") ? "e2e_mod.dll" : "e2e_crash.dll", dir / (std::string(id) + ".dll"));
+        std::string built = id;
+        built[3] = '_';  // e2e-mod is built as e2e_mod.dll
+        fs::copy_file(built + ".dll", dir / (std::string(id) + ".dll"));
         std::ofstream(dir / "mod.json") << json{{"id", id}, {"name", id}, {"version", "1.2"}, {"side", "both"}, {"api", 2}};
     }
     std::ofstream(g_game / "greeneye" / "hotreload.enable");
@@ -290,8 +330,13 @@ static void run() {
     const fs::path status_file = g_game / "kiln/state/greeneye.json", report_file = g_game / "kiln/state/greeneye-adapter.json";
     const json status = json_of(status_file);
     const json crashed = mod_of(status, "e2e-crash"), mod = mod_of(status, "e2e-mod");
-    check(crashed.value("status", "") == "failed" && crashed.value("reason", "").starts_with("it closed the game while starting"),
-          "the mod that closed the game is left out, and greeneye.json says why");
+    check(crashed.value("status", "") == "skipped" &&
+              crashed.value("reason", "") == "skipped, the game crashed while it was starting",
+          "the mod that closed the game is not started, and greeneye.json says why");
+    check(g_guarded == std::vector<std::string>{"begin greeneye:e2e-fail e2e-fail.dll", "end greeneye:e2e-fail",
+                                                "begin greeneye:e2e-mod e2e-mod.dll", "end greeneye:e2e-mod"},
+          "Kiln's guard is told of each other start and of its end, also of the one that fails");
+    check(mod_of(status, "e2e-fail").value("status", "") == "failed" && status.value("failed", 0) == 1, "which greeneye.json says");
     check(status.value("status", "") == "running" && status.value("started", 0) == 1 && status.value("greeneyeApi", 0) == 3 &&
               mod.value("status", "") == "started" && mod.value("generation", 0) == 1 && mod.value("hooks", 0) == 2 &&
               mod.value("chained", 0) == 1,
@@ -329,6 +374,7 @@ static void run() {
         Sleep(100);
     }
     check(again.value("generation", 0) == 2 && report.value("generation", 0) == 2, "both files follow a reload");
+    check(g_guarded.size() == 4, "a reload is not guarded, as in kiln-greeneye");
     check(game_step(5, kSecret) == 15 + 0x117B2A + 1000 && game_frame() == 0x11223344 + 7 + 100 && report["places"].size() == 2,
           "the new generation is in place, once");
     {
@@ -339,7 +385,17 @@ static void run() {
     size_t files = 0, leaks = logged(kSecret);
     for (const auto& f : fs::recursive_directory_iterator(g_game / "kiln"))
         if (f.is_regular_file()) ++files, leaks += text_of(f.path()).find("secret") != std::string::npos;
-    check(files >= 4 && !leaks, "the text the mod read is in no file and no line");
+    check(files >= 3 && !leaks, "the text the mod read is in no file and no line");  // both state files and the log
+}
+
+static void no_guard() {
+    lay_out();
+    fs::remove_all(g_game / "greeneye/e2e-crash");
+    g_has_guard = false;
+    check(start_adapter() == KILN_NATIVE_INIT_OK, "the adapter starts");
+    const json status = json_of(g_game / "kiln/state/greeneye.json");
+    check(mod_of(status, "e2e-mod").value("status", "") == "started" && status.value("started", 0) == 1 && g_guarded.empty(),
+          "a Kiln without the guard: the mods simply start");
 }
 
 // Somebody else runs the mods. `host`: whom Kiln chose (null: it cannot say). `loader`: Greeneye Loader was first. `why`: a part
@@ -375,6 +431,8 @@ int main(int argc, char** argv) {
         aside(nullptr, false, "does not hand");
     } else if (part == "loader-first") {
         aside("greeneye-adapter", true, "Greeneye Loader runs");
+    } else if (part == "no-guard") {
+        no_guard();
     } else {
         return 2;
     }

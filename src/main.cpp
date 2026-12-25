@@ -20,8 +20,8 @@
 #include "compat/compat.h"
 #include "compat/game_functions_compat.h"
 #include "compat/gate_owner.h"
+#include "compat/start_guard.h"
 #include "host/bridge.h"
-#include "host/crash_guard.h"
 #include "host/greeneye_internal.h"
 #include "host/greeneye_json.h"
 #include "imports/bind.h"
@@ -50,7 +50,6 @@ std::string g_idle;   // why the adapter starts nothing; empty = it runs the mod
 std::mutex g_file_mu;
 FILE* g_file = nullptr;  // logs/greeneye-loader.log, as Greeneye Loader and kiln-greeneye write it
 fs::path g_log_file;     // its path; empty = it could not be rolled over and grows until the next start
-CrashGuard g_guard;
 
 std::mutex g_mod_ids_mu;
 std::vector<std::string> g_mod_ids;  // by ModInfo.index
@@ -375,14 +374,6 @@ std::string take_claim() {
     return "Greeneye Loader runs in this process and starts the Greeneye mods";
 }
 
-// The crash guard's mark, for as long as a mod starts; an exception on the way out is no crash of the mod's.
-struct Starting {
-    explicit Starting(const Entry& e) { g_guard.begin(e.id, e.dll); }
-    ~Starting() { g_guard.end(); }
-    Starting(const Starting&) = delete;
-    Starting& operator=(const Starting&) = delete;
-};
-
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { hot::PollFromKiln(); }
 
 void start(bool hooks) {
@@ -391,7 +382,7 @@ void start(bool hooks) {
     g_state = H.state_dir();
     std::error_code ec;
     fs::create_directories(H.path(KILN_PATH_LOGS), ec);
-    fs::create_directories(g_state, ec);  // the crash guard writes there before anything else does
+    fs::create_directories(g_state, ec);
 
     g_idle = ask_to_host();
     g_host = g_idle.empty();
@@ -433,19 +424,18 @@ void start(bool hooks) {
     hot::SetRetry(&retry_idle);
 
     watch_mods();
-    if (const std::string id = g_guard.init(g_state); !id.empty())
-        Log("%s was starting when the game last closed without warning; it is left out until its DLL changes", id.c_str());
     size_t started = 0;
     for (auto& e : g_entries) {
-        bool changed = false;
-        if (e.status == "candidate" && g_guard.skip(e.id, e.dll, &changed)) {
-            e.status = "failed";
-            e.reason = "it closed the game while starting, and its DLL hasn't changed since; to try it again, update it or delete " +
-                       path_utf8(g_guard.list_file());
-        } else if (changed) {
-            Log("%s has changed since it closed the game while starting, so it starts again", e.id.c_str());
-        }
         if (e.status != "candidate") {
+            Log("%s %s: %s", e.name.c_str(), e.version.c_str(), e.reason.c_str());
+            continue;
+        }
+        // Kiln's crash guard: written down until this mod's GreeneyeModStart returns, under the kind and id kiln-greeneye
+        // uses, so that a mod it skips stays skipped under either host and "Try again" reaches it. It is not started.
+        const kcompat::StartGuard guard(H, "greeneye", e.id, e.name, {e.dll});
+        if (guard.skip()) {
+            e.status = "skipped";
+            e.reason = guard.reason();
             Log("%s %s: %s", e.name.c_str(), e.version.c_str(), e.reason.c_str());
             continue;
         }
@@ -461,11 +451,7 @@ void start(bool hooks) {
             g_mod_ids.push_back(e.id);
         }
         bool ok = false;
-        std::string line;
-        {
-            const Starting guarded(e);
-            line = hot::StartMod(m, &ok);
-        }
+        const std::string line = hot::StartMod(m, &ok);
         imports::settle(m.index);  // code it opened while starting and left open
         e.status = ok ? "started" : "failed";
         if (!ok) e.reason = line;
