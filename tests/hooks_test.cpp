@@ -391,6 +391,16 @@ struct Point {
 };
 static std::map<std::string, Point> g_points;
 static KilnResult g_wrap_call_rc = KILN_OK;
+static std::map<std::string, uintptr_t> g_wrapped_at;  // where wrap_call writes for a name; one not in it: where it was asked for
+static std::vector<uintptr_t> g_written;
+static bool g_states = true;  // code_state answers
+static KilnResult KILN_CALL code_state(uintptr_t at, size_t, uint32_t* state, uint64_t* generation) {
+    if (!g_states) return KILN_ERR_UNAVAILABLE;
+    *state = KILN_CODE_ORIGINAL;
+    for (const uintptr_t w : g_written)
+        if (w == at) *state = KILN_CODE_MANAGED;
+    return *generation = 1, KILN_OK;
+}
 static KilnResult KILN_CALL find_call(KilnStr name, KilnGameCallPointInfo* out) {
     const auto it = g_points.find(std::string(name.ptr, name.len));
     if (it == g_points.end()) return KILN_ERR_NOT_FOUND;
@@ -399,8 +409,9 @@ static KilnResult KILN_CALL find_call(KilnStr name, KilnGameCallPointInfo* out) 
     std::snprintf(out->reason, sizeof out->reason, "%s", it->second.reason);
     return KILN_OK;
 }
-static KilnResult KILN_CALL wrap_call(KilnOwner o, KilnStr, const KilnHookOrder* order, void*, void** original, KilnHandle* out) {
+static KilnResult KILN_CALL wrap_call(KilnOwner o, KilnStr name, const KilnHookOrder* order, void*, void** original, KilnHandle* out) {
     if (g_wrap_call_rc != KILN_OK) return g_wrap_call_rc;
+    if (const auto it = g_wrapped_at.find(std::string(name.ptr, name.len)); it != g_wrapped_at.end()) g_written.push_back(it->second);
     g_laid.push_back({o, 0, std::string(order->label.ptr, order->label.len), order->priority, order->flags, true, 0});
     *original = reinterpret_cast<void*>(0x9ABC);
     *out = 300 + g_laid.size();
@@ -448,6 +459,8 @@ static void place_call_test() {
     hooks.header.size = sizeof hooks;
     hooks.raw_detour = &raw_detour;
     hooks.revoke = &revoke;
+    hooks.code_state = &code_state;
+    g_wrapped_at = {{"ui.caller#plain", 0x5000}, {"ui.caller#folded", 0x5010}, {"players.useInteraction#useEvent", 0x5050}};
     KilnGateFunctionsApi gf = g_gf;
     gf.unsubscribe = &unsubscribe;
     gf.wrap = &wrap_fn;
@@ -502,6 +515,19 @@ static void place_call_test() {
     placer.remove(wrapped);
     CHECK(g_unsubscribed.size() == 1 && g_unsubscribed[0] == wrapped.handle && g_revoked.empty());
     CHECK(!std::strcmp(record::word(record::Route::Call), "named call"));
+
+    // The list of names is older than Kiln: the name is another call of the same function by now. The game's own bytes are
+    // still at the mod's call then, so the wrapper goes away again and the caller takes another way.
+    g_laid.clear();
+    g_written.clear();
+    g_unsubscribed.clear();
+    g_wrapped_at["ui.caller#plain"] = 0x5110;
+    CHECK(at(0x5000, &c) != KILN_OK && c.route == record::Route::Refused && says(c, "is a call at another place"));
+    CHECK(g_laid.size() == 1 && g_unsubscribed.size() == 1 && g_unsubscribed[0] == 301 && g_revoked.empty());
+    g_unsubscribed.clear();
+    g_states = false;  // a Kiln that cannot say is believed
+    CHECK(at(0x5000, &c) == KILN_OK && c.route == record::Route::Call && g_unsubscribed.empty());
+    g_states = true;
 }
 
 static void place_test() {

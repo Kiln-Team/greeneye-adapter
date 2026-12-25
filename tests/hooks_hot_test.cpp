@@ -374,8 +374,9 @@ KilnResult KILN_CALL t_stats(KilnHooksStats* out) {
     out->targets_cap = 512;
     return KILN_OK;
 }
+bool wrapped_call(uintptr_t site);  // below
 KilnResult KILN_CALL t_code_state(uintptr_t address, size_t, uint32_t* state, uint64_t* generation) {
-    *state = chains().count(address) ? KILN_CODE_MANAGED : KILN_CODE_ORIGINAL;
+    *state = chains().count(address) || wrapped_call(address) ? KILN_CODE_MANAGED : KILN_CODE_ORIGINAL;
     *generation = 0;
     return KILN_OK;
 }
@@ -432,6 +433,7 @@ std::map<uint8_t*, CallChain>& call_chains() {
     static auto& c = *new std::map<uint8_t*, CallChain>;
     return c;
 }
+bool wrapped_call(uintptr_t site) { return call_chains().count(reinterpret_cast<uint8_t*>(site)); }
 void write_call(uint8_t* site, const uint8_t* bytes) {
     DWORD old;
     VirtualProtect(site, 5, PAGE_EXECUTE_READWRITE, &old);

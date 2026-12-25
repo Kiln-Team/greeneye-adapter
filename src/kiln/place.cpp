@@ -99,7 +99,7 @@ KilnResult Placer::place_call(KilnOwner owner, const std::string& mod_id, const 
     if (!name) return out->why = "Kiln names no call here", KILN_ERR_NOT_FOUND;
     const KilnGateFunctionsApi* gf = kiln_.gf;
     if (!gf || gf->header.size < offsetof(KilnGateFunctionsApi, find_call) + sizeof(gf->find_call) || !gf->wrap_call ||
-        !gf->find_call)
+        !gf->find_call || !gf->unsubscribe)
         return out->why = "this Kiln has no wrapper for a single call", KILN_ERR_UNAVAILABLE;
 
     const std::string call = name;
@@ -120,7 +120,16 @@ KilnResult Placer::place_call(KilnOwner owner, const std::string& mod_id, const 
     const std::string label = label_of(mod_id) + " " + call;
     const KilnHookOrder order = link_order(reads_registers(mod_id, call) ? INT32_MAX : 1, label);
     const KilnResult rc = gf->wrap_call(owner, str(call), &order, fn, original, &out->handle);
-    if (rc == KILN_OK) return out->route = record::Route::Call, KILN_OK;
+    if (rc == KILN_OK) {
+        // The names came with the adapter, and a later Kiln may give this one to another call of the same function: then the
+        // game's own bytes are still here. A Kiln that cannot say is believed.
+        if (state_at(spot.site, 5) == KILN_CODE_ORIGINAL) {
+            gf->unsubscribe(out->handle);
+            out->handle = 0;
+            return out->why = "Kiln's " + call + " is a call at another place", KILN_ERR_UNAVAILABLE;
+        }
+        return out->route = record::Route::Call, KILN_OK;
+    }
     if (rc == KILN_ERR_REVOKED) return out->why = kRevoked, rc;
     // the reason may have come up only now
     out->why = "Kiln's wrap_call refused " + call;
@@ -134,13 +143,16 @@ KilnResult Placer::place_call(KilnOwner owner, const std::string& mod_id, const 
 // The tries for a write Kiln could not check (a thread stood in the bytes, or one could not be read).
 constexpr int kTries = 5;
 
-bool Placer::kilns(uintptr_t at, size_t n) const {
+int Placer::state_at(uintptr_t at, size_t n) const {
     const KilnHooksApi* h = kiln_.hooks;
     uint32_t state = 0;
     uint64_t generation = 0;
-    return h && h->header.size >= offsetof(KilnHooksApi, code_state) + sizeof(h->code_state) && h->code_state &&
-           h->code_state(at, n, &state, &generation) == KILN_OK && state == KILN_CODE_MANAGED;
+    const bool told = h && h->header.size >= offsetof(KilnHooksApi, code_state) + sizeof(h->code_state) && h->code_state &&
+                      h->code_state(at, n, &state, &generation) == KILN_OK;
+    return told ? static_cast<int>(state) : -1;
 }
+
+bool Placer::kilns(uintptr_t at, size_t n) const { return state_at(at, n) == KILN_CODE_MANAGED; }
 
 KilnResult Placer::place_brought(KilnOwner owner, const Spot& spot, const KilnHookOrder& order, bool listed, void* fn,
                                  void** original, Chained* out) {
