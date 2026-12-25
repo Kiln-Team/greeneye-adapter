@@ -94,6 +94,7 @@ bool byte_pattern(std::string_view s) {
 const char* word(Route r) {
     switch (r) {
         case Route::Wrap: return "function";
+        case Route::Call: return "named call";
         case Route::Link: return "hook chain";
         case Route::Foreign: return "other DLL";
         case Route::CallSite: return "call site";

@@ -18,7 +18,7 @@ namespace record = kgreeneye::record;
 // The game: functions with unwind data, a call site for each, and a stub that only jumps on. game K gives
 // ((7a + b + K) ^ 0x5A5A) + K; their first 16 bytes move without fixing up.
 namespace {
-std::atomic<int> g_real[40];
+std::atomic<int> g_real[48];
 }
 extern "C" uint64_t game_body(uint64_t a, uint64_t b, uint64_t k) {
     ++g_real[k];
@@ -86,6 +86,9 @@ game\k:
     GAME 28
     GAME 29
     GAME 31
+    GAME 32
+    GAME 38
+    GAME 39
     .p2align 4
     .globl game_leaf
     .def game_leaf
@@ -154,7 +157,7 @@ game_ui_loop:
 #define DECL(K) extern "C" uint64_t game##K(uint64_t, uint64_t);
 DECL(1) DECL(2) DECL(3) DECL(4) DECL(5) DECL(6) DECL(7) DECL(8) DECL(9) DECL(10) DECL(11) DECL(12) DECL(13) DECL(14)
 DECL(15) DECL(16) DECL(17) DECL(18) DECL(19) DECL(20) DECL(21) DECL(22) DECL(23) DECL(24) DECL(25) DECL(26)
-DECL(27) DECL(28) DECL(29) DECL(31)
+DECL(27) DECL(28) DECL(29) DECL(31) DECL(32) DECL(38) DECL(39)
 extern "C" uint64_t game_leaf(uint64_t, uint64_t);  // no unwind data
 extern "C" void game_stub();
 extern "C" void game_ui_loop(void*);
@@ -166,6 +169,14 @@ SITE(11, 11) SITE(12, 12) SITE(13, 13) SITE(14, 14) SITE(15, 15) SITE(16, 16) SI
 SITE(20, 20) SITE(21, 21) SITE(22, 22) SITE(23, 23) SITE(24, 24) SITE(25, 25) SITE(26, 26) SITE(27, 27) SITE(28, 28) SITE(29, 29)
 SITE(30, 10)  // a second caller of game10
 SITE(31, 31)
+// More calls of one function, each its own code (equal functions could be folded into one).
+#define CALLER(N) \
+    __declspec(noinline) uint64_t site##N(uint64_t a, uint64_t b) { \
+        static volatile uint64_t one = 1; \
+        return game32(a, b) + one; \
+    }
+SITE(32, 32) CALLER(33) CALLER(34) CALLER(35) CALLER(36) CALLER(37) SITE(38, 38) SITE(39, 39) CALLER(40) CALLER(41) CALLER(42)
+CALLER(43) CALLER(44) CALLER(45)
 __declspec(noinline) uint64_t site_stub(uint64_t a, uint64_t b) {
     return reinterpret_cast<uint64_t (*)(uint64_t, uint64_t)>(&game_stub)(a, b) + 1;
 }
@@ -175,7 +186,9 @@ uint64_t (*volatile g_pointer)(uint64_t, uint64_t) = &game11;  // game11's addre
 using Fn = uint64_t (*)(uint64_t, uint64_t);
 const Fn g_sites[] = {nullptr, &site1, &site2, &site3, &site4, &site5, &site6, &site7, &site8, &site9, &site10, &site11,
                       &site12, &site13, &site14, &site15, &site16, &site17, &site18, &site19, &site20, &site21, &site22,
-                      &site23, &site24, &site25, &site26, &site27, &site28, &site29, &site30, &site31};
+                      &site23, &site24, &site25, &site26, &site27, &site28, &site29, &site30, &site31, &site32, &site33,
+                      &site34, &site35, &site36, &site37, &site38, &site39, &site40, &site41, &site42, &site43, &site44,
+                      &site45};
 uint64_t want(int k, uint64_t a = 2, uint64_t b = 3) { return ((a * 7 + b + k) ^ 0x5A5Aull) + k; }
 
 // The call in site function `site` and where it goes, read from the code at run time.
@@ -350,7 +363,119 @@ KilnResult KILN_CALL gf_at(uint32_t i, KilnGameFuncInfo* out) {
     out->address = listed()[i].address;
     return KILN_OK;
 }
-KilnResult KILN_CALL gf_unsubscribe(KilnHandle h) { return drop(h); }
+// ---- the fake named calls ---------------------------------------------------------------------
+// A wrapped call leads to a cell near it, that to the first wrapper, each wrapper's continuation to the next and the last
+// one's to the callee; the last one removed puts the call back.
+struct Named {
+    std::string name, callee;  // "<function>#<call>" and the callee's id
+    uint8_t* site;
+    uint8_t original[5];
+    std::string reason;           // not empty: find_call says it is not available
+    KilnResult refuse = KILN_OK;  // what wrap_call says although find_call said yes
+};
+std::vector<Named>& named() {
+    static auto& v = *new std::vector<Named>;
+    return v;
+}
+struct CallChain {
+    uint8_t* entry;
+    void* callee;
+    std::vector<Link> links;
+};
+std::map<uint8_t*, CallChain>& call_chains() {
+    static auto& c = *new std::map<uint8_t*, CallChain>;
+    return c;
+}
+void write_call(uint8_t* site, const uint8_t* bytes) {
+    DWORD old;
+    VirtualProtect(site, 5, PAGE_EXECUTE_READWRITE, &old);
+    std::memcpy(site, bytes, 5);
+    VirtualProtect(site, 5, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), site, 5);
+}
+void relink_call(CallChain& c) {
+    for (size_t i = 0; i < c.links.size(); ++i)
+        point(c.links[i].cont, i + 1 < c.links.size() ? c.links[i + 1].fn : c.callee);
+    point(c.entry, c.links.empty() ? c.callee : c.links[0].fn);
+}
+Named* find_named(KilnStr name) {
+    for (Named& n : named())
+        if (n.name == std::string(name.ptr, name.len)) return &n;
+    return nullptr;
+}
+KilnResult KILN_CALL t_symbol(KilnStr name, uintptr_t* out) {
+    Named* n = find_named(KilnStr{name.ptr + 4, name.len - 4});  // "sym/<name>"
+    if (!n) return KILN_ERR_NOT_FOUND;
+    *out = reinterpret_cast<uintptr_t>(n->site);
+    return KILN_OK;
+}
+// Kiln takes a call whose bytes are the game's own, or its own.
+bool call_free(const Named& n) { return call_chains().count(n.site) || !std::memcmp(n.site, n.original, 5); }
+KilnResult KILN_CALL gf_find_call(KilnStr name, KilnGameCallPointInfo* out) {
+    const Named* n = find_named(name);
+    if (!n) return KILN_ERR_NOT_FOUND;
+    const std::string reason = !n->reason.empty() ? n->reason : call_free(*n) ? "" : "another mod changed the call";
+    out->available = reason.empty();
+    std::snprintf(out->callee, sizeof out->callee, "%s", n->callee.c_str());
+    std::snprintf(out->reason, sizeof out->reason, "%s", reason.c_str());
+    return KILN_OK;
+}
+KilnResult KILN_CALL gf_wrap_call(KilnOwner owner, KilnStr name, const KilnHookOrder* order, void* fn, void** original,
+                                  KilnHandle* out) {
+    Named* n = find_named(name);
+    if (!n) return KILN_ERR_NOT_FOUND;
+    if (owner == kDeadOwner) return KILN_ERR_REVOKED;
+    if (owner == kNoWrapOwner || n->refuse != KILN_OK) return n->refuse != KILN_OK ? n->refuse : KILN_ERR_UNAVAILABLE;
+    if (!call_free(*n)) return KILN_ERR_UNAVAILABLE;
+    auto it = call_chains().find(n->site);
+    if (it == call_chains().end()) {
+        int32_t rel;
+        std::memcpy(&rel, n->original + 1, 4);
+        CallChain c{jumppatch::AllocNear(n->site, 32), n->site + 5 + rel, {}};
+        const uint8_t head[] = {0xFF, 0x25, 10, 0, 0, 0};
+        std::memcpy(c.entry, head, 6);
+        std::memcpy(c.entry + 16, &c.callee, 8);
+        uint8_t call[5] = {0xE8};
+        const int32_t to = static_cast<int32_t>(c.entry - (n->site + 5));
+        std::memcpy(call + 1, &to, 4);
+        write_call(n->site, call);
+        it = call_chains().emplace(n->site, std::move(c)).first;
+    }
+    CallChain& c = it->second;
+    Link link{g_next++, order->priority, std::string(order->label.ptr, order->label.len), fn, jump_cell(c.callee)};
+    *original = link.cont;
+    *out = link.handle;
+    auto at = c.links.begin();
+    while (at != c.links.end() && at->priority > order->priority) ++at;
+    c.links.insert(at, link);
+    relink_call(c);
+    return KILN_OK;
+}
+KilnResult drop_call(KilnHandle h) {
+    for (auto it = call_chains().begin(); it != call_chains().end(); ++it) {
+        CallChain& c = it->second;
+        for (auto link = c.links.begin(); link != c.links.end(); ++link) {
+            if (link->handle != h) continue;
+            c.links.erase(link);
+            relink_call(c);
+            if (c.links.empty()) {
+                for (const Named& n : named())
+                    if (n.site == it->first) write_call(n.site, n.original);
+                call_chains().erase(it);
+            }
+            return KILN_OK;
+        }
+    }
+    return KILN_ERR_NOT_FOUND;
+}
+std::string call_labels(uint8_t* site) {
+    std::string s;
+    if (auto it = call_chains().find(site); it != call_chains().end())
+        for (const Link& l : it->second.links) s += (s.empty() ? "" : ",") + l.label;
+    return s;
+}
+
+KilnResult KILN_CALL gf_unsubscribe(KilnHandle h) { return drop(h) == KILN_OK ? KILN_OK : drop_call(h); }
 KilnResult KILN_CALL gf_wrap(KilnOwner owner, uint32_t stable_id, const KilnHookOrder* order, void* fn, void** original,
                              KilnHandle* out) {
     const Listed& f = listed()[stable_id - 1];
@@ -680,6 +805,108 @@ void redirected() {
     check(run(&site_stub, want(20) + 1001) == "t", "the detour runs, then the function behind the stub", g_trace);
 }
 
+// A redirected call Kiln names: a wrapper on that one call (wrap_call).
+void named_calls() {
+    std::puts("== redirected calls Kiln names");
+    static uint8_t* call[46];
+    for (int n = 32; n <= 45; ++n) call[n] = site_call(n);
+    static uint8_t* shared;
+    shared = callee(32);
+    auto wrapper = [](const char* mod, int n) { return std::string("greeneye:") + mod + " ui.caller" + std::to_string(n) + "#call"; };
+
+    gh::Mod one("one"), two("two");
+    check(one.start([](const GreeneyeHost* h) { return D<0>::redirect(h, call[32]); }), "a mod redirects a call Kiln names");
+    check(call_labels(call[32]) == wrapper("one", 32) && labels(shared).empty(), "a wrapper on that call alone",
+          call_labels(call[32]) + "|" + labels(shared));
+    check(run(g_sites[32], want(32) + 1001) == "a" && run(reinterpret_cast<Fn>(shared), want(32)) == "",
+          "the call runs the detour once; the function's other callers do not", g_trace);
+    check(row("one", Route::Call, call[32], shared, "", true) && !noted("one", "greeneye: call of"),
+          "recorded as the named call, and nothing of the adapter's is written", rows("one"));
+    check(kgreeneye::logged("one: hooks and redirected calls: 1 named call"), "the start says so");
+    check(two.start([](const GreeneyeHost* h) { return D<1>::redirect(h, call[32]); }), "a second mod redirects it too");
+    check(run(g_sites[32], want(32) + 2001) == "ba", "the newer runs first", g_trace);
+
+    // the audit's readers of the caller's registers stay in front of whoever comes later
+    gh::Mod reader("quick-deposit"), newer("newer");
+    check(reader.start([](const GreeneyeHost* h) { return D<2>::redirect(h, call[33]); }) &&
+              newer.start([](const GreeneyeHost* h) { return D<3>::redirect(h, call[33]); }),
+          "a register reader, then a newer mod on its call");
+    check(run(g_sites[33], want(32) + 2001) == "cd" && row("newer", Route::Call, call[33], shared, "", true),
+          "the reader runs first", g_trace + rows("newer"));
+
+    gh::Mod other("elsewhere"), off("off"), refused("refused"), old("old");
+    check(other.start([](const GreeneyeHost* h) { return D<4>::redirect(h, call[34]); }) &&
+              off.start([](const GreeneyeHost* h) { return D<5>::redirect(h, call[35]); }) &&
+              refused.start([](const GreeneyeHost* h) { return D<6>::redirect(h, call[36]); }),
+          "calls Kiln's name does not get");
+    g_gf.header.size = offsetof(KilnGateFunctionsApi, wrap_call);
+    check(old.start([](const GreeneyeHost* h) { return D<7>::redirect(h, call[45]); }), "a Kiln without wrap_call");
+    g_gf.header.size = sizeof g_gf;
+    check(row("elsewhere", Route::CallSite, call[34], shared, "another function", true), "the name is for another callee",
+          rows("elsewhere"));
+    check(row("off", Route::CallSite, call[35], shared, "changed by a Kiln patch", true), "not available", rows("off"));
+    check(row("refused", Route::CallSite, call[36], shared, "wrap_call refused", true), "refused", rows("refused"));
+    check(row("old", Route::CallSite, call[45], shared, "no wrapper for a single call", true), "no member", rows("old"));
+    check(run(g_sites[34], want(32) + 1001) == "e" && run(g_sites[35], want(32) + 1001) == "f" &&
+              run(g_sites[36], want(32) + 1001) == "g" && run(g_sites[45], want(32) + 1001) == "h" &&
+              noted("off", "greeneye: call of ui.named32"),
+          "each runs as a call patch", g_trace);
+
+    // a wrapper, then a mod Kiln refuses, then one more: the patches go on top
+    g_owners["mix-b"] = kNoWrapOwner;
+    gh::Mod a("mix-a"), b("mix-b"), c("mix-c");
+    check(a.start([](const GreeneyeHost* h) { return D<8>::redirect(h, call[37]); }) &&
+              b.start([](const GreeneyeHost* h) { return D<9>::redirect(h, call[37]); }) &&
+              c.start([](const GreeneyeHost* h) { return D<10>::redirect(h, call[37]); }),
+          "three mods on one call, mixed routes");
+    check(run(g_sites[37], want(32) + 3001) == "kji", "newest first", g_trace);
+    check(row("mix-a", Route::Call, call[37], shared, "", true) && row("mix-b", Route::CallSite, call[37], shared, "wrap_call", true) &&
+              row("mix-c", Route::CallSite, call[37], shared, "an earlier redirect of this call is a call patch", true),
+          "recorded with the reasons", rows("mix-b") + rows("mix-c"));
+
+    // the function's only call: a later mod Kiln refuses must not get the whole function, its detour would run behind
+    uint8_t* lone = callee(38);  // on the stack: kept in static memory it would count as a pointer to the function
+    g_owners["late-b"] = kNoWrapOwner;
+    gh::Mod first("late-a"), second("late-b");
+    check(first.start([](const GreeneyeHost* h) { return D<11>::redirect(h, call[38]); }) &&
+              second.start([](const GreeneyeHost* h) { return D<12>::redirect(h, call[38]); }),
+          "an only call wrapped, then refused to a second mod");
+    check(run(g_sites[38], want(38) + 2001) == "ml" && labels(lone).empty(), "the newer still runs first", g_trace + labels(lone));
+    gh::Mod whole("by-whole");
+    check(whole.start([](const GreeneyeHost* h) { return D<13>::redirect(h, call[39]); }), "a named call Kiln refuses, its function listed");
+    check(row("by-whole", Route::Wrap, call[39], callee(39), "wrap_call refused", true) &&
+              run(g_sites[39], want(39) + 1001) == "n",
+          "a hook on the function, with why not the call", rows("by-whole"));
+
+    gh::Mod twice("twice-named");
+    check(twice.start([](const GreeneyeHost* h) { return D<14>::redirect(h, call[44]) && D<15>::redirect(h, call[44]); }),
+          "one call redirected twice in a generation");
+    check(run(g_sites[44], want(32) + 2001) == "po", "the second runs first", g_trace);
+
+    gh::Mod r("named-reload");
+    check(r.start([](const GreeneyeHost* h) { return D<16>::redirect(h, call[40]) && D<17>::redirect(h, call[42]); }),
+          "generation 1 of two named calls");
+    const std::string links = call_labels(call[40]);
+    check(r.reload([](const GreeneyeHost* h) { return D<18>::redirect(h, call[40]) && D<19>::redirect(h, call[41]); }),
+          "generation 2 keeps one, adds one and drops one");
+    check(call_labels(call[40]) == links && run(g_sites[40], want(32) + 1001) == "s", "the kept call keeps its wrapper",
+          call_labels(call[40]) + g_trace);
+    check(run(g_sites[41], want(32) + 1001) == "t", "the added one runs", g_trace);
+    check(run(g_sites[42], want(32) + 1) == "", "the dropped one passes straight through", g_trace);
+
+    static uint8_t before[5];
+    std::memcpy(before, call[43], 5);
+    gh::Mod declined("named-declined");
+    check(!declined.start([](const GreeneyeHost* h) {
+              D<20>::redirect(h, call[43]);
+              return false;
+          }),
+          "a declined start");
+    check(!std::memcmp(before, call[43], 5) && call_labels(call[43]).empty() && places("named-declined").empty() &&
+              run(g_sites[43], want(32) + 1) == "",
+          "leaves the call as it was", call_labels(call[43]) + g_trace);
+}
+
 void reload() {
     std::puts("== a reload keeps, adds and drops places");
     static uint8_t* kept;
@@ -885,6 +1112,8 @@ int main() {
     g_gf.at = &gf_at;
     g_gf.unsubscribe = &gf_unsubscribe;
     g_gf.wrap = &gf_wrap;
+    g_gf.wrap_call = &gf_wrap_call;
+    g_gf.find_call = &gf_find_call;
     g_hooks.header = {sizeof(KilnHooksApi), KILN_HOOKS_VERSION};
     g_hooks.raw_detour = &t_raw_detour;
     g_hooks.revoke = &t_revoke;
@@ -910,8 +1139,28 @@ int main() {
                 {"ui.wrapped", reinterpret_cast<uintptr_t>(callee(22)), kHookable},
                 {"players.equipmentVisibility", reinterpret_cast<uintptr_t>(callee(24)), kHookable},
                 {"ui.reserve", reinterpret_cast<uintptr_t>(callee(26)), 0},
-                {"ui.starting", reinterpret_cast<uintptr_t>(callee(27)), kHookable}};
+                {"ui.starting", reinterpret_cast<uintptr_t>(callee(27)), kHookable},
+                {"ui.named32", reinterpret_cast<uintptr_t>(callee(32)), kHookable},
+                {"render.passRecord", reinterpret_cast<uintptr_t>(callee(38)), kHookable},
+                {"players.travelRefusal", reinterpret_cast<uintptr_t>(callee(39)), kHookable}};
     names::table().read(&g_gf);
+    // the calls Kiln names: "ui.caller<N>#call" at site N's, but for the audit's register reader
+    for (int n : {32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45}) {
+        Named c{"ui.caller" + std::to_string(n) + "#call", "ui.named32", site_call(n), {}, "", KILN_OK};
+        std::memcpy(c.original, c.site, 5);
+        if (n == 33) c.name = "players.useInteraction#useEvent";
+        if (n == 34) c.callee = "ui.playStateUi";  // the game's call goes elsewhere
+        if (n == 35) c.reason = "the call was changed by a Kiln patch";
+        if (n == 36 || n == 39) c.refuse = KILN_ERR_UNAVAILABLE;
+        if (n == 38) c.callee = "render.passRecord";
+        if (n == 39) c.callee = "players.travelRefusal";
+        named().push_back(std::move(c));
+    }
+    static std::vector<names::KilnCall> calls;
+    static std::vector<std::string> symbols;
+    for (const Named& n : named()) symbols.push_back("sym/" + n.name);
+    for (size_t i = 0; i < named().size(); ++i) calls.push_back({named()[i].name.c_str(), symbols[i].c_str()});
+    names::table().read_calls(&t_symbol, calls.data(), calls.size());
     g_placer.use({&g_hooks, &g_gf, kgreeneye::wrap::find(&g_gf), &names::table()});
 
     hot::Init(kGreeneyeClient, L"", true, nullptr, 0);
@@ -924,6 +1173,7 @@ int main() {
     other_modules();
     three_on_one();
     redirected();
+    named_calls();
     reload();
     declined();
     own_jump_in_front();

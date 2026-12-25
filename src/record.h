@@ -17,6 +17,7 @@ namespace kgreeneye::record {
 // How a place a mod asked for was done, best first.
 enum class Route : uint8_t {
     Wrap,      // a wrapper on a function Kiln lists (kiln.gate.functions wrap)
+    Call,      // a wrapper on one call Kiln names (kiln.gate.functions wrap_call)
     Link,      // a link in Kiln's hook chain on a function of the game (kiln.hooks raw_detour)
     Foreign,   // the same on a function of another DLL (kiln.hooks open_module)
     CallSite,  // one call in the game's code leads to the mod (Greeneye's own patch), noted with the Gate
@@ -24,7 +25,7 @@ enum class Route : uint8_t {
     Patch,     // bytes of the game's code the mod changed by itself, noted with the Gate
     Refused,   // not done
 };
-const char* word(Route r);  // "function", "hook chain", "other DLL", "call site", "own jump", "code patch", "refused"
+const char* word(Route r);  // "function", "named call", "hook chain", "other DLL", "call site", "own jump", "code patch", "refused"
 
 struct Place {
     std::string mod;           // the mod's id; the adapter's own safe point: empty

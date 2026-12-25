@@ -2,6 +2,7 @@
 #include "kiln/place.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 
 #include "services/kiln_gate_functions.h"
@@ -60,6 +61,26 @@ const char* open_module(const KilnHooksApi* h, KilnOwner owner, const Spot& spot
 }
 
 constexpr const char* kRevoked = "the mod's owner was revoked";
+
+KilnStr str(const std::string& s) { return KilnStr{s.data(), s.size()}; }
+
+// Greeneye's order: newest first, and before Kiln's own links (priority 0).
+KilnHookOrder link_order(int32_t priority, const std::string& label) {
+    KilnHookOrder order{};
+    order.size = sizeof order;
+    order.priority = priority;
+    order.label = str(label);
+    order.flags = KILN_HOOK_NEWEST_FIRST;
+    return order;
+}
+
+bool reads_registers(std::string_view mod, std::string_view call) {
+    for (const RegisterReader& r : kRegisterReaders)
+        if (r.mod == mod && r.call == call) return true;
+    return false;
+}
+
+std::string label_of(const std::string& mod_id) { return "greeneye:" + (mod_id.empty() ? std::string("loader") : mod_id); }
 }  // namespace
 
 const char* whole_reason(const names::Table& names, uintptr_t callee) {
@@ -69,8 +90,48 @@ const char* whole_reason(const names::Table& names, uintptr_t callee) {
     return "the function is not on the list of those a hook may replace the call for";
 }
 
+KilnResult Placer::place_call(KilnOwner owner, const std::string& mod_id, const Spot& spot, void* fn, void** original,
+                              Chained* out) {
+    const names::Table* names = kiln_.names;
+    const char* name = names ? names->call_at(spot.site) : nullptr;
+    if (!name) return out->why = "Kiln names no call here", KILN_ERR_NOT_FOUND;
+    const KilnGateFunctionsApi* gf = kiln_.gf;
+    if (!gf || gf->header.size < offsetof(KilnGateFunctionsApi, find_call) + sizeof(gf->find_call) || !gf->wrap_call ||
+        !gf->find_call)
+        return out->why = "this Kiln has no wrapper for a single call", KILN_ERR_UNAVAILABLE;
+
+    const std::string call = name;
+    KilnGameCallPointInfo info{};
+    info.size = sizeof info;
+    if (gf->find_call(str(call), &info) != KILN_OK)
+        return out->why = "Kiln does not know its call " + call, KILN_ERR_NOT_FOUND;
+    if (!info.available)
+        return out->why = "Kiln's " + call + " is not available: " + std::string(info.reason, strnlen(info.reason, sizeof info.reason)),
+               KILN_ERR_UNAVAILABLE;
+    // The name is looked up by a symbol, so it is checked before anything is touched: Kiln's callee has to be the very function
+    // the mod's call goes to (by address: folded functions share one, a stub of the linker is followed).
+    const std::string callee(info.callee, strnlen(info.callee, sizeof info.callee));
+    const names::Function* theirs = names->at(spot.target);
+    if (!theirs || theirs != names->own(names->address_of(callee)))
+        return out->why = "Kiln's " + call + " is a call of another function", KILN_ERR_UNAVAILABLE;
+
+    const std::string label = label_of(mod_id) + " " + call;
+    const KilnHookOrder order = link_order(reads_registers(mod_id, call) ? INT32_MAX : 1, label);
+    const KilnResult rc = gf->wrap_call(owner, str(call), &order, fn, original, &out->handle);
+    if (rc == KILN_OK) return out->route = record::Route::Call, KILN_OK;
+    if (rc == KILN_ERR_REVOKED) return out->why = kRevoked, rc;
+    // the reason may have come up only now
+    out->why = "Kiln's wrap_call refused " + call;
+    info = {};
+    info.size = sizeof info;
+    if (gf->find_call(str(call), &info) == KILN_OK && info.reason[0])
+        out->why += ": " + std::string(info.reason, strnlen(info.reason, sizeof info.reason));
+    return rc;
+}
+
 KilnResult Placer::place(KilnOwner owner, const std::string& mod_id, const Spot& spot, void* fn, void** original, Chained* out) {
     *out = Chained{};
+    if (spot.site) return place_call(owner, mod_id, spot, fn, original, out);
     const KilnHooksApi* h = kiln_.hooks;
     out->why = "kiln.hooks v2 is not available";
     if (!h || !h->raw_detour) return KILN_ERR_UNAVAILABLE;
@@ -79,15 +140,11 @@ KilnResult Placer::place(KilnOwner owner, const std::string& mod_id, const Spot&
         if (const char* why = open_module(h, owner, spot)) return out->why = why, KILN_ERR_UNAVAILABLE;
 
     const names::Function* f = !spot.module && kiln_.names ? kiln_.names->own(spot.target) : nullptr;
-    std::string label = "greeneye:" + (mod_id.empty() ? std::string("loader") : mod_id);
+    std::string label = label_of(mod_id);
     if (f) label += " " + f->id;
-    KilnHookOrder order{};
-    order.size = sizeof order;
     // 1 as every hosted engine's mod links: before Kiln's own (0), and the newest first. A redirected call's detour ran at the
     // call, before anything at the function's start, whichever mod came first: it stays in front of those.
-    order.priority = spot.call ? 2 : 1;
-    order.label = KilnStr{label.data(), label.size()};
-    order.flags = KILN_HOOK_NEWEST_FIRST;
+    const KilnHookOrder order = link_order(spot.call ? 2 : 1, label);
 
     const char* why = "";
     if (!chain_room(h, spot.target, &why)) return out->why = why, KILN_ERR_UNAVAILABLE;
@@ -114,7 +171,7 @@ KilnResult Placer::place(KilnOwner owner, const std::string& mod_id, const Spot&
 }
 
 void Placer::remove(const Chained& c) {
-    if (c.route == record::Route::Wrap) {
+    if (c.route == record::Route::Wrap || c.route == record::Route::Call) {
         if (kiln_.gf && kiln_.gf->unsubscribe) kiln_.gf->unsubscribe(c.handle);
     } else if (c.route != record::Route::Refused && kiln_.hooks && kiln_.hooks->revoke) {
         kiln_.hooks->revoke(c.handle);

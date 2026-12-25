@@ -38,12 +38,15 @@
 // ChainHook). On a function Kiln lists it is a wrapper (kiln.gate.functions wrap), else a raw link in kiln.hooks' chain, also
 // for a function of another DLL: the slot's thunk is the hook's entry (priority 1, newest first, as every hosted engine's mod
 // links), and the thunk's destination is first the hook's own continuation, so it only passes through until Swap stores the
-// detour. Kiln's links on the same function then see the game's caller(), not the mod's detour. A redirected call whose function
-// is on kWhole and has no other caller is such a hook on the function (WholeCall), with priority 2: its detour ran at the call,
-// before anything at the function's start. Any other redirected call stays a call patch. A place inside a function, a mod's
-// prologue that does more than move the game's instructions (kiln/same_code.h), a function Kiln takes no hook on and one with an
-// own jump in front of Kiln's (OwnJumpInFront) keep Greeneye's own jump. Every place a generation got when it became active is
-// recorded (record.h) with its route and, when a better one was not taken, why.
+// detour. Kiln's links on the same function then see the game's caller(), not the mod's detour.
+// A redirected call Kiln names is a wrapper on that one call (wrap_call, NamedCall): it still runs before everything at the
+// function's start, and the few detours that read registers of the calling function go in front of every other wrapper there
+// (place.h kRegisterReaders). Else one whose function is on kWhole and has no other caller is a hook on the function
+// (WholeCall), with priority 2: its detour ran at the call, before anything at the function's start. Any other redirected call
+// stays a call patch, and so does one on top of a call patch of ours (the newest runs first). A place inside a function, a
+// mod's prologue that does more than move the game's instructions (kiln/same_code.h), a function Kiln takes no hook on and one
+// with an own jump in front of Kiln's (OwnJumpInFront) keep Greeneye's own jump. Every place a generation got when it became
+// active is recorded (record.h) with its route and, when a better one was not taken, why.
 //
 // Reloads (only with greeneye\hotreload.enable): mods load from shadow copies in
 // greeneye\<id>\.hot\, so a build can replace greeneye\<id>\<dll> while the game runs. A watcher
@@ -156,7 +159,7 @@ struct Slot {
     bool chained = false;          // one of Kiln's hooks (ChainHook): thunk is its entry; nothing is patched (writeLength 0)
     place::Chained link;           // that hook
     // For the record and the Gate's note:
-    const char* why = "";          // why this route and no better one (static text)
+    std::string why;               // why this route and no better one
     uint8_t* reached = nullptr;    // the function reached here: the target, or what the call calls; null: not one
     std::string module, modulePath; // the other DLL the target is in: file name and full path
     std::string source;            // the words of the note on Greeneye's own patch here
@@ -669,6 +672,29 @@ const kgreeneye::callgraph::Refs* CallsOf(uintptr_t callee)
     return nullptr;
 }
 
+// A redirect of the call at `target` is a patch of ours, written or staged: a later one goes on top of it, so that the
+// newest still runs first. Kiln would refuse the changed call, or have a staged patch written over its own.
+bool CallPatched(const uint8_t* target)
+{
+    for (const auto& s : g_slots)
+        if (s->call && s->target == target && s->writeLength) return true;
+    return false;
+}
+constexpr const char* kPatched = "an earlier redirect of this call is a call patch";
+
+// A redirected call Kiln names: a wrapper on that one call (kiln.gate.functions wrap_call). Nothing of ours is written and the
+// function's other callers are left alone. False: it goes the other ways (s.why is set when Kiln has a name for it and did
+// not take it).
+bool NamedCall(Slot& s, bool* refused)
+{
+    const auto site = reinterpret_cast<uintptr_t>(s.target);
+    if (!g_chain || !s.reached || !kgreeneye::names::table().call_at(site)) return false;
+    if (CallPatched(s.target)) return s.why = kPatched, false;
+    place::Spot spot{reinterpret_cast<uintptr_t>(s.reached)};
+    spot.site = site;
+    return ChainHook(s, spot, refused);
+}
+
 // A redirected call whose function may be hooked instead (kiln/place.h kWhole), this call being the only way to it: the mod
 // gets the continuation as its original. False: it stays a call (s.why).
 bool WholeCall(Slot& s, bool* refused)
@@ -676,9 +702,7 @@ bool WholeCall(Slot& s, bool* refused)
     if (!g_chain) return s.why = "Kiln's hooks are not available", false;
     const auto callee = reinterpret_cast<uintptr_t>(s.reached);
     if (const char* why = place::whole_reason(kgreeneye::names::table(), callee)) return s.why = why, false;
-    for (const auto& other : g_slots)
-        if (other->call && other->target == s.target && other->writeLength)
-            return s.why = "an earlier redirect of this call is a call patch", false;
+    if (CallPatched(s.target)) return s.why = kPatched, false;
     if (OwnJumpInFront(s.reached)) return s.why = kInFront, false;
     uint8_t live[5], original[5];
     PrepareCode();
@@ -734,7 +758,7 @@ std::string Summary(const Generation* g)
     for (const auto& s : g_slots) {
         if (s->boundBy != g) continue;
         ++count[static_cast<size_t>(RouteOf(*s))];
-        if (!own && RouteOf(*s) == record::Route::OwnJump && *s->why) own = s->why;
+        if (!own && RouteOf(*s) == record::Route::OwnJump && !s->why.empty()) own = s->why.c_str();
     }
     std::string line;
     for (size_t r = 0; r < std::size(count); ++r)
@@ -758,10 +782,10 @@ void* Place(std::unique_ptr<Slot> s)
     return base;
 }
 
-void* TryHook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t codeSize, const char** why)
+void* TryHook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t codeSize, std::string& why)
 {
     Generation* g = g_staging;
-    *why = "an invalid hook";
+    why = "an invalid hook";
     if (!g || !target || !detour || n < 12 || n > 32 || codeSize > 48 || (!code && codeSize))
         return Refuse(nullptr);
     if (code == target && codeSize == n)
@@ -771,16 +795,17 @@ void* TryHook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size
         s->boundBy = g;
         return s->base;
     }
-    *why = "the hook could not be made";
+    why = "the hook could not be made";
     auto s = NewSlot(g, target, n, detour);
     if (!s) return Refuse(nullptr);
     bool refused = false;
     place::Spot spot;
-    s->why = g_chain ? KilnSpot(*s, code, codeSize, spot) : "Kiln's hooks are not available";
-    if (!s->why && ChainHook(*s, spot, &refused)) {
+    const char* not_kiln = g_chain ? KilnSpot(*s, code, codeSize, spot) : "Kiln's hooks are not available";
+    if (not_kiln) s->why = not_kiln;
+    if (!not_kiln && ChainHook(*s, spot, &refused)) {
         // Kiln's hook: nothing is patched, the thunk is passing through until Swap
     } else if (refused) {
-        *why = s->why;
+        why = s->why;
         return Refuse(s.get());
     } else if (Slot* first = StagedAt(target, false)) {
         // This generation hooks a new place twice: in front of its first hook, as if written.
@@ -852,11 +877,11 @@ void* TryHook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size
     return Place(std::move(s));
 }
 
-void* TryRedirect(uint8_t* call, void* detour, const char** why)
+void* TryRedirect(uint8_t* call, void* detour, std::string& why)
 {
     Generation* g = g_staging;
     uint8_t opcode = 0;
-    *why = "not a call";
+    why = "not a call";
     if (!g || !call || !detour || !Copy(&opcode, call, 1) || opcode != 0xE8)
         return Refuse(nullptr);
     if (Slot* s = OwnSlot(g, call)) {
@@ -864,17 +889,25 @@ void* TryRedirect(uint8_t* call, void* detour, const char** why)
         s->boundBy = g;
         return s->base;
     }
-    *why = "the call could not be redirected";
+    why = "the call could not be redirected";
     auto s = NewSlot(g, call, 5, detour);
     if (!s) return Refuse(nullptr);
     s->call = true;
     s->reached = CalleeOf(call);
     Slot* first = StagedAt(call, true); // this generation redirects a new call twice
     bool refused = false;
-    if (!first && WholeCall(*s, &refused))
-        return Place(std::move(s));
+    if (!first) {
+        // By Kiln's name for this one call, else a hook on the whole function, else a patch of the call.
+        if (NamedCall(*s, &refused)) return Place(std::move(s));
+        const std::string named = s->why; // why not by name, when Kiln has one
+        if (!refused && WholeCall(*s, &refused)) {
+            if (!named.empty()) s->why = s->why.empty() ? named : named + "; " + s->why;
+            return Place(std::move(s));
+        }
+        if (!refused && !named.empty()) s->why = named;
+    }
     if (refused) {
-        *why = s->why;
+        why = s->why;
         return Refuse(s.get());
     }
     if (first) s->why = first->why;
@@ -894,7 +927,7 @@ void* TryRedirect(uint8_t* call, void* detour, const char** why)
 }
 
 // The row of a refused hook or redirected call: the mod's start does not finish, and this says why.
-void Refused(const void* at, bool call, const char* why)
+void Refused(const void* at, bool call, const std::string& why)
 {
     const Generation* g = g_staging;
     if (!g) return;
@@ -910,16 +943,16 @@ void Refused(const void* at, bool call, const char* why)
 
 void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t codeSize)
 {
-    const char* why = "";
-    void* next = TryHook(target, detour, n, code, codeSize, &why);
+    std::string why;
+    void* next = TryHook(target, detour, n, code, codeSize, why);
     if (!next) Refused(target, false, why);
     return next;
 }
 
 void* RedirectCall(uint8_t* call, void* detour)
 {
-    const char* why = "";
-    void* next = TryRedirect(call, detour, &why);
+    std::string why;
+    void* next = TryRedirect(call, detour, why);
     if (!next) Refused(call, true, why);
     return next;
 }

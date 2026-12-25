@@ -102,6 +102,9 @@ void before(json& row, const record::Place& p, const Env& env) {
         row["before"] = "game";
         return;
     }
+    // Kiln takes a call only while its bytes are the game's own (or Kiln's), and the adapter writes nothing for it: what a
+    // later mod of the adapter wrote over Kiln's call says nothing about this one.
+    if (p.route == Route::Call) return void(row["before"] = "game");
     // Where the adapter itself wrote: a call's operand, or the jump at a function.
     const uintptr_t at = p.call ? p.at + 1 : p.at;
     const auto writes = writes_in(at, at + 1);

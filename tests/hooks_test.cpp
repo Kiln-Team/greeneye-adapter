@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The parts of the hook placement that need no Windows: names of functions and stubs, a mod's own prologue, who calls a
 // function, function starts of another DLL, and where a hook goes in a fake Kiln.
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -375,6 +376,134 @@ static void wrap_test() {
     CHECK(wrap::find(nullptr) == nullptr);
 }
 
+// ---- Kiln's named calls --------------------------------------------------------------------------
+
+static std::map<std::string, uintptr_t> g_symbols;
+static KilnResult KILN_CALL symbol(KilnStr name, uintptr_t* out) {
+    const auto it = g_symbols.find(std::string(name.ptr, name.len));
+    if (it == g_symbols.end()) return KILN_ERR_NOT_FOUND;
+    *out = it->second;
+    return KILN_OK;
+}
+struct Point {
+    const char* callee;
+    const char* reason = "";  // not empty: not available
+};
+static std::map<std::string, Point> g_points;
+static KilnResult g_wrap_call_rc = KILN_OK;
+static KilnResult KILN_CALL find_call(KilnStr name, KilnGameCallPointInfo* out) {
+    const auto it = g_points.find(std::string(name.ptr, name.len));
+    if (it == g_points.end()) return KILN_ERR_NOT_FOUND;
+    out->available = !*it->second.reason;
+    std::snprintf(out->callee, sizeof out->callee, "%s", it->second.callee);
+    std::snprintf(out->reason, sizeof out->reason, "%s", it->second.reason);
+    return KILN_OK;
+}
+static KilnResult KILN_CALL wrap_call(KilnOwner o, KilnStr, const KilnHookOrder* order, void*, void** original, KilnHandle* out) {
+    if (g_wrap_call_rc != KILN_OK) return g_wrap_call_rc;
+    g_laid.push_back({o, 0, std::string(order->label.ptr, order->label.len), order->priority, order->flags, true, 0});
+    *original = reinterpret_cast<void*>(0x9ABC);
+    *out = 300 + g_laid.size();
+    return KILN_OK;
+}
+
+static void call_names_test() {
+    const names::KilnCall calls[] = {{"ui.a#one", "s/One"}, {"ui.b#two", "s/Two"}, {"ui.c#gone", "s/Gone"}};
+    g_symbols = {{"s/One", 0x4000}, {"s/Two", 0x4010}};
+    names::Table t;
+    t.read_calls(nullptr, calls, 3);
+    CHECK(t.calls() == 0 && !t.call_at(0x4000));
+    t.read_calls(&symbol, calls, 3);
+    CHECK(t.calls() == 2);  // one Kiln can't resolve is left out
+    CHECK(t.call_at(0x4000) && !std::strcmp(t.call_at(0x4000), "ui.a#one"));
+    CHECK(t.call_at(0x4010) && !std::strcmp(t.call_at(0x4010), "ui.b#two"));
+    CHECK(!t.call_at(0x4020));
+    for (const place::RegisterReader& r : place::kRegisterReaders) {  // no typo: each is a call Kiln names
+        bool listed = false;
+        for (const names::KilnCall& c : names::kKilnCalls) listed |= r.call == c.name;
+        CHECK(listed);
+    }
+}
+
+static void place_call_test() {
+    g_functions = {{"ui.callee", 0x2000, kHookable}, {"ui.other", 0x2100, kHookable}, {"ui.folded", 0x2000, 0}};
+    g_exe.assign(64, 0xCC);
+    g_exe[0] = 0xE9;  // a stub at 0x1000 that jumps to ui.callee
+    const int32_t to = 0x2000 - 0x1005;
+    std::memcpy(&g_exe[1], &to, 4);
+    names::Table t;
+    t.read(&g_gf);
+    t.set_code(&exe_read);
+    const names::KilnCall calls[] = {{"ui.caller#plain", "s/0"},  {"ui.caller#folded", "s/1"}, {"ui.caller#other", "s/2"},
+                                     {"ui.caller#off", "s/3"},    {"ui.caller#unknown", "s/4"},
+                                     {"players.useInteraction#useEvent", "s/5"}};
+    g_symbols = {{"s/0", 0x5000}, {"s/1", 0x5010}, {"s/2", 0x5020}, {"s/3", 0x5030}, {"s/4", 0x5040}, {"s/5", 0x5050}};
+    t.read_calls(&symbol, calls, 6);
+    g_points = {{"ui.caller#plain", {"ui.callee"}},
+                {"ui.caller#folded", {"ui.folded"}},
+                {"ui.caller#other", {"ui.other"}},
+                {"ui.caller#off", {"ui.callee", "another mod or a Kiln patch changed the call"}},
+                {"players.useInteraction#useEvent", {"ui.callee"}}};
+    KilnHooksApi hooks{};
+    hooks.header.size = sizeof hooks;
+    hooks.raw_detour = &raw_detour;
+    hooks.revoke = &revoke;
+    KilnGateFunctionsApi gf = g_gf;
+    gf.unsubscribe = &unsubscribe;
+    gf.wrap = &wrap_fn;
+    gf.wrap_call = &wrap_call;
+    gf.find_call = &find_call;
+    place::Placer placer;
+    placer.use({&hooks, &gf, wrap::find(&gf), &t});
+    auto at = [&](uintptr_t site, place::Chained* c, const char* mod = "find", uintptr_t callee = 0x2000) {
+        place::Spot spot{callee};
+        spot.site = site;
+        void* original = nullptr;
+        return placer.place(7, mod, spot, reinterpret_cast<void*>(0x9999), &original, c);
+    };
+    auto says = [](const place::Chained& c, const char* part) { return c.why.find(part) != std::string::npos; };
+    place::Chained c;
+
+    g_laid.clear();
+    CHECK(at(0x5000, &c) == KILN_OK && c.route == record::Route::Call && c.why.empty());
+    CHECK(g_laid.size() == 1 && g_laid[0].owner == 7 && g_laid[0].label == "greeneye:find ui.caller#plain" &&
+          g_laid[0].priority == 1 && g_laid[0].flags == KILN_HOOK_NEWEST_FIRST);
+    const place::Chained wrapped = c;
+    CHECK(at(0x5000, &c, "find", 0x1000) == KILN_OK && c.route == record::Route::Call);  // the mod's call goes through a stub
+    CHECK(at(0x5010, &c) == KILN_OK && c.route == record::Route::Call);                  // a callee folded with another one
+
+    g_laid.clear();
+    CHECK(at(0x5020, &c) != KILN_OK && c.route == record::Route::Refused && says(c, "another function"));
+    CHECK(at(0x5000, &c, "find", 0x2100) != KILN_OK && says(c, "another function"));
+    CHECK(at(0x5000, &c, "find", 0x2999) != KILN_OK && says(c, "another function"));  // a callee Kiln does not list
+    CHECK(at(0x5030, &c) != KILN_OK && says(c, "another mod or a Kiln patch changed the call"));
+    CHECK(at(0x5040, &c) != KILN_OK && says(c, "does not know"));
+    CHECK(at(0x6000, &c) == KILN_ERR_NOT_FOUND && says(c, "names no call"));
+    CHECK(g_laid.empty());
+
+    // a detour that reads the caller's registers goes first; another mod's on the same call does not
+    CHECK(at(0x5050, &c, "quick-deposit") == KILN_OK && g_laid.back().priority == INT32_MAX);
+    CHECK(at(0x5050, &c, "find") == KILN_OK && g_laid.back().priority == 1);
+    CHECK(at(0x5000, &c, "quick-deposit") == KILN_OK && g_laid.back().priority == 1);
+
+    g_laid.clear();
+    g_wrap_call_rc = KILN_ERR_UNAVAILABLE;
+    CHECK(at(0x5000, &c) == KILN_ERR_UNAVAILABLE && c.route == record::Route::Refused && says(c, "wrap_call refused"));
+    g_wrap_call_rc = KILN_ERR_REVOKED;
+    CHECK(at(0x5000, &c) == KILN_ERR_REVOKED && says(c, "revoked"));
+    g_wrap_call_rc = KILN_OK;
+    gf.header.size = offsetof(KilnGateFunctionsApi, wrap_call);  // an older Kiln
+    CHECK(at(0x5000, &c) != KILN_OK && says(c, "no wrapper for a single call"));
+    gf.header.size = sizeof gf;
+    CHECK(g_laid.empty());  // never a hook on the callee instead
+
+    g_unsubscribed.clear();
+    g_revoked.clear();
+    placer.remove(wrapped);
+    CHECK(g_unsubscribed.size() == 1 && g_unsubscribed[0] == wrapped.handle && g_revoked.empty());
+    CHECK(!std::strcmp(record::word(record::Route::Call), "named call"));
+}
+
 static void place_test() {
     g_functions = {{"ui.playStateUi", 0x2000, kHookable},
                    {"items.areaDeposit", 0x2100, 0},
@@ -404,7 +533,7 @@ static void place_test() {
     place::Chained c;
 
     g_laid.clear();
-    CHECK(hook(0x2000, &c) == KILN_OK && c.route == record::Route::Wrap && !*c.why);
+    CHECK(hook(0x2000, &c) == KILN_OK && c.route == record::Route::Wrap && c.why.empty());
     CHECK(g_laid.size() == 1 && g_laid[0].wrapper && g_laid[0].stable_id == 1 && g_laid[0].owner == 7);
     CHECK(g_laid.size() == 1 && g_laid[0].label == "greeneye:find ui.playStateUi" && g_laid[0].priority == 1 &&
           g_laid[0].flags == KILN_HOOK_NEWEST_FIRST);
@@ -412,7 +541,7 @@ static void place_test() {
 
     g_wrap_rc = KILN_GF_ERR_MODE_DENIED;
     g_laid.clear();
-    CHECK(hook(0x2000, &c) == KILN_OK && c.route == record::Route::Link && std::strstr(c.why, "wrap"));
+    CHECK(hook(0x2000, &c) == KILN_OK && c.route == record::Route::Link && c.why.find("wrap") != std::string::npos);
     CHECK(g_laid.size() == 1 && !g_laid[0].wrapper && g_laid[0].label == "greeneye:find ui.playStateUi");
     const place::Chained linked = c;
     // a hook that stands for the function's only call runs before every hook at the function's start, as the call does
@@ -425,24 +554,24 @@ static void place_test() {
     CHECK(hook(0x2000, &c) == KILN_ERR_REVOKED && c.route == record::Route::Refused && g_laid.empty());
     g_wrap_rc = KILN_OK;
 
-    CHECK(hook(0x2100, &c) == KILN_OK && c.route == record::Route::Link && *c.why);  // no before/after/override
-    CHECK(hook(0x2200, &c) == KILN_OK && c.route == record::Route::Link && *c.why);
-    CHECK(hook(0x2300, &c) == KILN_OK && c.route == record::Route::Link && *c.why);  // not offered on this build
-    CHECK(hook(0x2999, &c, "") == KILN_OK && c.route == record::Route::Link && std::strstr(c.why, "lists no"));
+    CHECK(hook(0x2100, &c) == KILN_OK && c.route == record::Route::Link && !c.why.empty());  // no before/after/override
+    CHECK(hook(0x2200, &c) == KILN_OK && c.route == record::Route::Link && !c.why.empty());
+    CHECK(hook(0x2300, &c) == KILN_OK && c.route == record::Route::Link && !c.why.empty());  // not offered on this build
+    CHECK(hook(0x2999, &c, "") == KILN_OK && c.route == record::Route::Link && c.why.find("lists no") != std::string::npos);
     CHECK(!g_laid.empty() && g_laid.back().label == "greeneye:loader");
     g_raw_rc = KILN_ERR_UNAVAILABLE;
-    CHECK(hook(0x2999, &c) == KILN_ERR_UNAVAILABLE && c.route == record::Route::Refused && *c.why);
+    CHECK(hook(0x2999, &c) == KILN_ERR_UNAVAILABLE && c.route == record::Route::Refused && !c.why.empty());
     g_raw_rc = KILN_OK;
 
     g_targets = 512 - place::kChainReserve;  // the slots left are Kiln's own
-    CHECK(hook(0x2999, &c) != KILN_OK && *c.why);
+    CHECK(hook(0x2999, &c) != KILN_OK && !c.why.empty());
     CHECK(hook(0x2000, &c) != KILN_OK);  // a wrap takes a slot too
     g_targets = 0;
 
     g_laid.clear();
     const char* const system = "C:\\Windows\\System32\\xinput1_4.dll";
     const char* const proxy = "C:\\Games\\xinput1_4.dll";
-    CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, system) != KILN_OK && *c.why);  // not loaded yet
+    CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, system) != KILN_OK && !c.why.empty());  // not loaded yet
     g_loaded = {{"xinput1_4.dll", 0x7000000}, {system, 0x7000000}, {proxy, 0x8000000}};
     CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, system) == KILN_OK && c.route == record::Route::Foreign);
     CHECK(hook(0x7002000, &c, "air-time", "xinput1_4.dll", 0x7000000, system) == KILN_OK);
@@ -450,13 +579,13 @@ static void place_test() {
     const place::Chained foreign = c;
     CHECK(hook(0x8001000, &c, "find", "xinput1_4.dll", 0x8000000, proxy) == KILN_OK);  // another DLL of that name
     CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, "\\\\?\\elsewhere") == KILN_OK);  // a path Kiln does not find
-    CHECK(hook(0x8001000, &c, "find", "xinput1_4.dll", 0x8000000, "\\\\?\\elsewhere") != KILN_OK && *c.why);  // its name is another DLL's
+    CHECK(hook(0x8001000, &c, "find", "xinput1_4.dll", 0x8000000, "\\\\?\\elsewhere") != KILN_OK && !c.why.empty());  // its name is another DLL's
     g_open_rc = KILN_ERR_UNAVAILABLE;
-    CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, system) != KILN_OK && *c.why);
+    CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, system) != KILN_OK && !c.why.empty());
     g_open_rc = KILN_OK;
     CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, system) == KILN_OK);  // no refusal is remembered
     hooks.header.size = offsetof(KilnHooksApi, open_module);  // an older Kiln
-    CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, system) != KILN_OK && *c.why);
+    CHECK(hook(0x7001000, &c, "find", "xinput1_4.dll", 0x7000000, system) != KILN_OK && !c.why.empty());
     hooks.header.size = sizeof hooks;
 
     g_revoked.clear();
@@ -469,7 +598,7 @@ static void place_test() {
 
     // without a wrap in Kiln every listed function takes a link
     placer.use({&hooks, &gf, nullptr, &t});
-    CHECK(hook(0x2000, &c) == KILN_OK && c.route == record::Route::Link && std::strstr(c.why, "no wrap"));
+    CHECK(hook(0x2000, &c) == KILN_OK && c.route == record::Route::Link && c.why.find("no wrap") != std::string::npos);
 
     CHECK(place::whole_reason(t, 0x2100) == nullptr);  // listed and read
     CHECK(place::whole_reason(t, 0x2200) == nullptr);
@@ -488,6 +617,8 @@ int main() {
     module_start_test();
     wrap_test();
     place_test();
+    call_names_test();
+    place_call_test();
     std::printf("hooks_test: %d of %d checks passed\n", g_checks - g_failed, g_checks);
     return g_failed ? 1 : 0;
 }
