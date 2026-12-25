@@ -970,6 +970,22 @@ void named_calls() {
     check(!std::memcmp(before, call[43], 5) && call_labels(call[43]).empty() && places("named-declined").empty() &&
               run(g_sites[43], want(32) + 1) == "",
           "leaves the call as it was", call_labels(call[43]) + g_trace);
+
+    // The names came with the adapter; in a later Kiln this one is another call of the same function.
+    static const char moved[] = "ui.caller43#call";
+    Named* name = find_named(KilnStr{moved, sizeof moved - 1});
+    const Named was = *name;
+    name->site = call[42];
+    std::memcpy(name->original, find_named(KilnStr{"ui.caller42#call", 16})->original, 5);
+    const std::string others = call_labels(call[42]);
+    gh::Mod stale("stale-name");
+    check(stale.start([](const GreeneyeHost* h) { return D<77>::redirect(h, call[43]); }), "a name that is another call by now");
+    check(row("stale-name", Route::CallSite, call[43], shared, "is a call at another place", true) &&
+              run(g_sites[43], want(32) + 1001) == "z",
+          "the mod's own call runs it, as a call patch", rows("stale-name") + g_trace);
+    check(call_labels(call[42]) == others && run(g_sites[42], want(32) + 1) == "", "the other call is as it was",
+          call_labels(call[42]) + g_trace);
+    *name = was;
 }
 
 void reload() {
