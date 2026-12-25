@@ -349,7 +349,13 @@ static void lay_out(int api_of_mod = 3) {
 }
 
 static void run() {
+    // what an earlier run with this process id left behind (usual under Wine): the first copy's name is taken
+    const fs::path copies = g_game / "greeneye/e2e-mod/.hot";
+    const fs::path taken = copies / ("e2e-mod." + std::to_string(GetCurrentProcessId()) + ".1.dll");
+    fs::create_directories(copies);
+    std::ofstream(taken) << "left over";
     check(start_adapter() == KILN_NATIVE_INIT_OK, "the adapter starts");
+    check(fs::file_size(taken) == fs::file_size("e2e_mod.dll"), "a copy an earlier run left is replaced");
     const fs::path status_file = g_game / "kiln/state/greeneye.json", report_file = g_game / "kiln/state/greeneye-adapter.json";
     const json status = json_of(status_file);
     const json crashed = mod_of(status, "e2e-crash"), mod = mod_of(status, "e2e-mod");
