@@ -18,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 WAVE = Path("/mnt/Dongus/kiln-wave/greeneye")
-KILN = Path("/mnt/Dongus/kiln-wave/dev33/wt/greeneye-functions")
+KILN = Path("/mnt/Dongus/kiln-wave/dev33/wt/v1-freeze")
 BINARIES = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
 
 # The calls a mod redirects that the adapter turns into a hook on the function itself (src/kiln/place.h kWhole).
@@ -66,7 +66,7 @@ def whole_list():
     if header.is_file():
         m = re.search(r"kWhole\[\]\s*=\s*\{(.*?)\};", header.read_text(), re.S)
         if m:
-            return re.findall(r'"([^"]+)"', m.group(1))
+            return re.findall(r'"([^"]+)"', re.sub(r"//.*", "", m.group(1)))  # a comment may quote a word
     return WHOLE
 
 

@@ -141,7 +141,7 @@ Without touching the game's code or data:
 | Shift+F opens a search box with suggestions, in your language | Takes over calls of `chat.textInputState`. Hook on `ui.playStateUi`. 1 place without a name in Kiln. | Uses 6 functions of the game. |
 | Typing and the mouse go to the search box, not the game |  | Writes typing state and mouse speed. Kiln has no field for the text box's state or the mouse speed. |
 | Also searches from the Skills page | Hook on `skills.treePage`. Takes over calls of `ui.actionHint`, `ui.actionHints`. | Uses 1 function of the game. |
-| Found chests glow, show through walls and on a compass strip | Takes over calls of `render.instanceStage`, `world.iterNext`. Hook on `render.outlineColour`, `ui.spatialHud`. 1 place without a name in Kiln. | Uses 7 functions of the game. |
+| Found chests glow, show through walls and on a compass strip | Takes over calls of `render.instanceStage`, `world.iterNext`. Hook on `render.outlineColour`, `ui.spatialHud`. 1 place without a name in Kiln. | Uses 8 functions of the game. |
 | Found items light up in chests, windows, crafting and on their icons | Hook on `ui.chestWindow`, `ui.drawImageColour`, `ui.itemIcon`, `ui.itemSlotDraw`. | Uses 4 functions of the game. |
 | Marks sit under the map mod's minimap, and the map mod can pin and borrow the search |  | Writes draw order. |
 | Knows your base, what is in every chest and what you have unlocked |  | Uses 3 functions of the game. |
@@ -237,12 +237,12 @@ Without touching the game's code or data:
 | A minimap with clock, weather and contour lines | Hook on `render.pipelineShaderCreate`, `render.shaderModuleCreate`, `ui.playStateUi`. | Writes map view. Uses 2 functions of the game. Kiln's registry shows it as `localMap.zoom`. |
 | Player arrows, pings and shared pins with others who have the mod | Hook on `markers.mapPlayers`, `pins.create`, `pins.remove`, `world.playerSystem`. | Writes arrow colours. Uses 1 function of the game. |
 | Chat lines of the mod's own protocol stay out of the chat | Hook on `chat.chatLogAdd`. |  |
-| Outlines show chests and veins through walls | Takes over calls of `render.instanceStage`, `world.iterNext`. 2 places without a name in Kiln. | Uses 9 functions of the game. |
+| Outlines show chests and veins through walls | Takes over calls of `render.instanceStage`, `world.iterNext`. 2 places without a name in Kiln. | Uses 11 functions of the game. |
 | Wells and barrels you build show as water | Takes over calls of `world.iterBegin`. |  |
 | A live 3D view and base photos at noon and midnight | Takes over calls of `camera.transform`, `render.projectionMatrix`. | Writes camera and time of day, light reach and mouse and key input. Only while the view or a photo runs. Kiln's registry shows it as `localCamera.fov`. |
 | Sharper HD map pictures and vein surfaces | 2 places without a name in Kiln. | Changes the game's code. Uses 16 functions of the game and some without a name in Kiln. |
 | The minimap takes the mouse and the controller when you want it |  | Writes mouse speed. Kiln has no field for the mouse speed. |
-| Draws its panels with the game's UI toolkit |  | Writes draw order and the map's edge. Uses 22 functions of the game. The calls that end a see-through area and a clipped area are among those without a name in Kiln. |
+| Draws its panels with the game's UI toolkit |  | Writes draw order and the map's edge. Uses 24 functions of the game. |
 | Asks the server, measures the ground and reads quests, lore and your explored map |  | Uses 3 functions of the game. |
 
 Without touching the game's code or data:

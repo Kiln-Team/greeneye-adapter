@@ -20,8 +20,8 @@ Greeneye Loader and of kiln-greeneye, the host Kiln brings along for these mods.
 - It doesn't keep what mods read from the game's data, what they pass to its functions, or anything a player types. A line a
   mod writes to its log goes into the log as it is.
 - It doesn't see a code change a mod makes through a Windows function it looked up while running (`GetProcAddress`).
-- It doesn't run beside Greeneye Loader or kiln-greeneye. If one of them has the mods already, the adapter says so and does
-  nothing.
+- It doesn't run beside Greeneye Loader. If that has the mods already, the adapter says so and does nothing. kiln-greeneye
+  stands aside for the adapter by itself.
 
 ## The report
 
@@ -50,9 +50,8 @@ On Linux, with clang, CMake, Ninja and the Windows SDK from xwin:
 
 On the Kiln machines these go through `tools/run exec`; the line for it is at the top of each script.
 
-For a Kiln that can't hand the mods to a mod yet (`"hosts"` in `native.json`), install `dev/claim` beside it. It keeps
-kiln-greeneye from starting them. `greeneye/hotreload.enable` in the game folder turns hot reload on; a file named `reload` in
-a mod's folder reloads it.
+Kiln hands the mods to the adapter because its `native.json` says `"hosts": ["greeneye"]`; that needs Kiln 1.0.
+`greeneye/hotreload.enable` in the game folder turns hot reload on; a file named `reload` in a mod's folder reloads it.
 
 ## Where things are
 

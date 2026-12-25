@@ -358,10 +358,7 @@ KilnResult KILN_CALL gf_wrap(KilnOwner owner, uint32_t stable_id, const KilnHook
     if (owner == kNoWrapOwner || f.id == "chat.chatLogAdd") return static_cast<KilnResult>(KILN_GF_ERR_MODE_DENIED);
     return install(f.address, order->priority, "wrap:" + std::string(order->label.ptr, order->label.len), fn, original, out);
 }
-struct LaterGf : KilnGateFunctionsApi {
-    kgreeneye::wrap::Fn wrap = nullptr;
-};
-LaterGf g_gf;
+KilnGateFunctionsApi g_gf{};
 KilnHooksApi g_hooks{};
 place::Placer g_placer;
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Greeneye Adapter: finds the Greeneye mods, takes Greeneye Loader's per-process claim and starts them (phase boot: after
-// Kiln's services and plugins, before the game's entry point, the moment Greeneye's own loader starts them too).
+// Greeneye Adapter: hosts the Greeneye mods in kiln-greeneye's place (native.json "hosts"): finds them, takes Greeneye Loader's
+// per-process claim and starts them (phase boot: after Kiln's services and plugins, before the game's entry point, the moment Greeneye's own loader starts them too).
 // From kiln-greeneye's plugin.cpp (Kiln, MIT). Same profile rules, folders, log file and status file as kiln-greeneye, so
 // that a player can swap one for the other.
 #include <windows.h>
@@ -14,9 +14,9 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
-#include "claim.h"
 #include "compat/compat.h"
 #include "compat/game_functions_compat.h"
 #include "compat/gate_owner.h"
@@ -44,7 +44,8 @@ kcompat::Host H{nullptr, 0, "greeneye"};
 uint32_t g_side = KILN_SIDE_SERVER;
 bool g_hot = false;
 fs::path g_state;
-std::string g_idle;  // why the adapter starts nothing; empty = it hosts the mods
+bool g_host = false;  // Kiln chose this mod to host the Greeneye mods; kiln-greeneye has stood aside
+std::string g_idle;   // why the adapter starts nothing; empty = it runs the mods
 
 std::mutex g_file_mu;
 FILE* g_file = nullptr;  // logs/greeneye-loader.log, as Greeneye Loader and kiln-greeneye write it
@@ -186,9 +187,10 @@ void write_status() {
                 {"hotReload", g_hot},
                 {"updatedUnixMs", kcompat::unix_ms()},
                 {"mods", mods}};
-    // The file kiln-greeneye writes is what the launcher and the in-game Mods page read. While another host runs the mods it
-    // stays that host's, and the adapter's own file says why it does nothing.
-    const auto file = g_state / (g_idle.empty() ? L"greeneye.json" : L"greeneye-adapter.json");
+    // greeneye.json is what the launcher and the in-game Mods page read, and the host's to write: also when it starts nothing,
+    // since kiln-greeneye has already written there that the mods are the host's. While somebody else hosts them the file is
+    // theirs, and the adapter's own says why it does nothing.
+    const auto file = g_state / (g_host ? L"greeneye.json" : L"greeneye-adapter.json");
     // A mod.json that is not UTF-8 must not stop the start.
     const std::string text = doc.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
     if (!kcompat::write_file_atomic(file, text)) Log("cannot write %s", path_utf8(file).c_str());
@@ -349,15 +351,28 @@ void find_mods(const kcompat::EnginePlan& plan, const fs::path& folder) {
     }
 }
 
-// Empty when the mods are the adapter's to start, else who has them.
+// Did Kiln choose this mod to host the Greeneye mods? Empty: yes. Two mods may ask for it (native.json "hosts"); Kiln takes one.
+std::string ask_to_host() {
+    if (H.api->size < offsetof(KilnApi, engine_host) + sizeof(H.api->engine_host) || !H.api->engine_host)
+        return "this Kiln does not hand the Greeneye mods over to a mod";
+    KilnEngineHostInfo host{};
+    host.size = sizeof host;
+    if (H.api->engine_host(KilnStr{"greeneye", 8}, &host) != KILN_OK) return "Kiln did not choose a mod to host the Greeneye mods";
+    if (std::string_view(host.id.ptr, host.id.len) != kPluginId)
+        return "another mod hosts the Greeneye mods: " + std::string(host.name.ptr, host.name.len);
+    return {};
+}
+
+// Greeneye Loader's claim on this process, a named mutex: whoever finds it taken starts nothing. Kept until the process ends.
+// Empty: it is ours.
 std::string take_claim() {
-    if (adapter::there(adapter::kReserved)) return {};  // dev/claim holds it for the adapter
-    bool already = false;
-    if (adapter::take(adapter::kLoader, &already)) return {};
-    if (!already) return "could not take Greeneye Loader's per-process claim";
-    return GetModuleHandleW(L"kiln-greeneye.dll")
-               ? "kiln-greeneye has already started the Greeneye mods (this Kiln does not hand them over to a mod)"
-               : "Greeneye Loader runs in this process and starts the Greeneye mods";
+    wchar_t name[64];
+    swprintf_s(name, L"Local\\Greeneye-Loader-%lu", GetCurrentProcessId());
+    HANDLE claim = CreateMutexW(nullptr, FALSE, name);
+    if (!claim) return "could not take Greeneye Loader's per-process claim";
+    if (GetLastError() != ERROR_ALREADY_EXISTS) return {};
+    CloseHandle(claim);
+    return "Greeneye Loader runs in this process and starts the Greeneye mods";
 }
 
 // The crash guard's mark, for as long as a mod starts; an exception on the way out is no crash of the mod's.
@@ -378,7 +393,9 @@ void start(bool hooks) {
     fs::create_directories(H.path(KILN_PATH_LOGS), ec);
     fs::create_directories(g_state, ec);  // the crash guard writes there before anything else does
 
-    g_idle = hooks ? take_claim() : "Kiln hooks nothing in this start (safe idle)";
+    g_idle = ask_to_host();
+    g_host = g_idle.empty();
+    if (g_host) g_idle = hooks ? take_claim() : "Kiln hooks nothing in this start (safe idle)";
     if (!g_idle.empty()) {
         H.logf(KILN_LOG_WARN, "Greeneye Adapter %s starts nothing: %s", kPluginVersion, g_idle.c_str());
         write_status();

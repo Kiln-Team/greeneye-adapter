@@ -99,7 +99,8 @@ static std::vector<std::string> g_revoked;
 static KilnTickFn g_tick = nullptr;
 static std::vector<uint8_t> g_file;  // the game's code before anybody touched it
 static uintptr_t g_code = 0;
-static int g_noted = 0;
+static int g_noted = 0, g_wrapped = 0;
+static const char* g_host = "greeneye-adapter";  // whom Kiln chose to host the Greeneye mods; null: a Kiln that cannot say
 
 static bool logged(const std::string& part) {
     std::lock_guard lock(g_mu);
@@ -144,6 +145,13 @@ static KilnResult KILN_CALL k_tick(KilnOwner, uint32_t, int32_t, KilnTickFn fn, 
     return *out = 1, KILN_OK;
 }
 
+static KilnResult KILN_CALL k_engine_host(KilnStr engine, KilnEngineHostInfo* out) {
+    if (std::string(engine.ptr, engine.len) != "greeneye") return KILN_ERR_NOT_FOUND;
+    out->id = out->name = {g_host, std::strlen(g_host)};
+    out->phase = KILN_NATIVE_PHASE_BOOT;
+    return KILN_OK;
+}
+
 // kiln.hooks: one link per function, its first 16 bytes (whole instructions that run anywhere) moved behind a jump.
 static void jump(uint8_t* at, const void* to) {
     const uint8_t head[] = {0xFF, 0x25, 0, 0, 0, 0};
@@ -184,9 +192,16 @@ static KilnResult KILN_CALL f_at(uint32_t, KilnGameFuncInfo* out) {
     std::strcpy(out->id, "test.step");
     out->stable_id = 1;
     out->state = KILN_GF_STATE_RESOLVED;
+    out->modes = KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER;
     out->address = reinterpret_cast<uintptr_t>(&game_step);
     return KILN_OK;
 }
+static KilnResult KILN_CALL f_wrap(KilnOwner owner, uint32_t stable_id, const KilnHookOrder* order, void* fn, void** original,
+                                   KilnHandle* out) {
+    return stable_id == 1 ? ++g_wrapped, h_raw(owner, reinterpret_cast<uintptr_t>(&game_step), order, fn, original, out)
+                          : KILN_ERR_NOT_FOUND;
+}
+static KilnResult KILN_CALL f_unsubscribe(KilnHandle) { return KILN_OK; }
 static KilnResult KILN_CALL f_resolve(uintptr_t, char*, size_t, size_t*) { return KILN_ERR_NOT_FOUND; }
 
 static const void* KILN_CALL k_service(KilnStr name, uint32_t) {
@@ -203,6 +218,8 @@ static const void* KILN_CALL k_service(KilnStr name, uint32_t) {
     functions.count = &f_count;
     functions.at = &f_at;
     functions.resolve_address = &f_resolve;
+    functions.wrap = &f_wrap;
+    functions.unsubscribe = &f_unsubscribe;
     const std::string service(name.ptr, name.len);
     return service == KILN_HOOKS_SERVICE ? static_cast<const void*>(&hooks)
          : service == KILN_GATE_FUNCTIONS_SERVICE ? &functions : nullptr;
@@ -230,7 +247,8 @@ static int start_adapter() {
             g_file.assign(base + s->VirtualAddress, base + s->VirtualAddress + s->Misc.VirtualSize);
         }
     static KilnApi api{};
-    api.size = sizeof api;
+    api.size = g_host ? sizeof api : offsetof(KilnApi, engine_host);
+    api.engine_host = &k_engine_host;
     api.version = &k_version;
     api.log = &k_log;
     api.build_info = &k_build;
@@ -290,11 +308,12 @@ static void run() {
     std::printf("  %s\n", report.dump().c_str());
     bool hook = false, call = false;
     for (const json& p : report.value("places", json::array())) {
-        hook |= p.value("function", "") == "test.step" && p.value("route", "") == "hook chain" && p.value("before", "") == "game";
+        hook |= p.value("function", "") == "test.step" && p.value("route", "") == "function" && p.value("before", "") == "game";
         call |= p.value("call", false) && p.value("route", "") == "call site" && p.value("before", "") == "game";
     }
     const json changes = report.value("codeChanges", json::array());
     check(hook && call && report["places"].size() == 2, "the report has both places, by name where Kiln has one");
+    check(g_wrapped == 1, "the function Kiln lists is hooked through its wrap");
     check(changes.size() == 1 && changes[0].value("bytes", 0) == 1 && changes[0].value("before", "") == "game",
           "and the one byte the mod changed");
     check(report.value("notFound", json::array()).size() == 1 && report.value("found", 0) == 3, "and what it looked for");
@@ -323,13 +342,21 @@ static void run() {
     check(files >= 4 && !leaks, "the text the mod read is in no file and no line");
 }
 
-static void aside() {
-    const std::string before = text_of(g_game / "kiln/state/greeneye.json");
-    CreateMutexW(nullptr, FALSE, (L"Local\\Greeneye-Loader-" + std::to_wstring(GetCurrentProcessId())).c_str());
+// Somebody else runs the mods. `host`: whom Kiln chose (null: it cannot say). `loader`: Greeneye Loader was first. `why`: a part
+// of the reason given.
+static void aside(const char* host, bool loader, const char* why) {
+    g_host = host;
+    const fs::path shared = g_game / "kiln/state/greeneye.json", own = g_game / "kiln/state/greeneye-adapter.json";
+    const std::string before = text_of(shared), own_before = text_of(own);
+    if (loader) CreateMutexW(nullptr, FALSE, (L"Local\\Greeneye-Loader-" + std::to_wstring(GetCurrentProcessId())).c_str());
     check(start_adapter() == KILN_NATIVE_INIT_OK, "the adapter steps aside");
-    const json own = json_of(g_game / "kiln/state/greeneye-adapter.json");
-    check(own.value("steppedAside", false) && !own.value("steppedAsideReason", "").empty(), "its own file says so and why");
-    check(!before.empty() && text_of(g_game / "kiln/state/greeneye.json") == before, "the other host's file is not touched");
+    const json said = json_of(loader ? shared : own);
+    std::printf("  %s\n", said.value("steppedAsideReason", "").c_str());
+    check(said.value("steppedAside", false) && said.value("status", "") == "stepped aside" && said.value("pid", 0u) == GetCurrentProcessId() &&
+              said.value("updatedUnixMs", uint64_t{0}) > 0 && said.value("steppedAsideReason", "").find(why) != std::string::npos,
+          loader ? "it is the host, so greeneye.json says so and why" : "its own file says so and why");
+    check(!before.empty() && !own_before.empty() && (loader ? text_of(own) == own_before : text_of(shared) == before),
+          loader ? "and no second file" : "the other host's file is not touched");
     check(game_step(5, kSecret) == 15 + 0x117B2A && !logged("over the bridge"), "no mod runs");
 }
 
@@ -342,8 +369,12 @@ int main(int argc, char** argv) {
         check(false, "the mod should have closed the game");
     } else if (part == "run") {
         run();
-    } else if (part == "aside") {
-        aside();
+    } else if (part == "other-host") {
+        aside("another-host", false, "another-host");
+    } else if (part == "old-kiln") {
+        aside(nullptr, false, "does not hand");
+    } else if (part == "loader-first") {
+        aside("greeneye-adapter", true, "Greeneye Loader runs");
     } else {
         return 2;
     }

@@ -309,6 +309,10 @@
    "side": "client",
    "functions": [
     {
+     "id": "render.createInstance",
+     "how": "called"
+    },
+    {
      "id": "render.instanceBind",
      "how": "called"
     },
@@ -338,6 +342,10 @@
     },
     {
      "id": "render.outlineSetGroups",
+     "how": "called"
+    },
+    {
+     "id": "render.removeInstances",
      "how": "called"
     },
     {
@@ -521,6 +529,10 @@
      "how": "called"
     },
     {
+     "id": "ui.clipPop",
+     "how": "called"
+    },
+    {
      "id": "ui.clipPush",
      "how": "called"
     },
@@ -561,6 +573,10 @@
      "how": "called"
     },
     {
+     "id": "ui.opacityPop",
+     "how": "called"
+    },
+    {
      "id": "ui.opacityPush",
      "how": "called"
     },
@@ -596,8 +612,7 @@
    "writes": [
     "draw order",
     "the map's edge"
-   ],
-   "own": "the calls that end a see-through area and a clipped area are among those without a name in Kiln"
+   ]
   },
   {
    "what": "Asks the server, measures the ground and reads quests, lore and your explored map",

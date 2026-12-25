@@ -21,4 +21,4 @@ timeout 120 wine e2e_test.exe crash || rc=$?
 [[ $rc == 77 ]] || { echo "FAIL the first start should end with 77, not $rc"; exit 1; }
 echo "PASS a mod closed the game while it started"
 timeout 120 wine e2e_test.exe run
-timeout 120 wine e2e_test.exe aside
+for part in other-host old-kiln loader-first; do timeout 120 wine e2e_test.exe $part; done

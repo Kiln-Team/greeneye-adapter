@@ -8,9 +8,8 @@
   "dlls": ["greeneye-adapter.dll"],
   "phase": "boot",
   "init": "kiln_native_init",
-  "after": ["greeneye-adapter-claim"],
-  "kiln": ">=0.2.0-dev",
+  "kiln": ">=1.0.0-0",
   "gate": 1,
-  // asked of Kiln 1.0 (R1): kiln-greeneye steps aside for a mod that says this
+  // Kiln's own Greeneye plugin steps aside for a mod that says this (Kiln 1.0)
   "hosts": ["greeneye"]
 }

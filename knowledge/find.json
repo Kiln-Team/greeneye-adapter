@@ -148,6 +148,10 @@
    "side": "client",
    "functions": [
     {
+     "id": "render.createInstance",
+     "how": "called"
+    },
+    {
      "id": "render.instanceCreate",
      "how": "called"
     },

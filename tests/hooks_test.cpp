@@ -364,21 +364,15 @@ static KilnResult KILN_CALL open_module(KilnOwner, KilnStr name, KilnHooksModule
     return KILN_OK;
 }
 
-struct LaterGf : KilnGateFunctionsApi {
-    wrap::Fn wrap = nullptr;
-};
-
 static void wrap_test() {
-    KilnGateFunctionsApi now{};
-    now.header.size = sizeof now;
-    CHECK(wrap::find(&now) == nullptr);  // this SDK declares no wrap
-    LaterGf later;
-    later.header.size = sizeof later;
-    later.wrap = &wrap_fn;
-    CHECK(wrap::find(&later) == &wrap_fn);
-    later.header.size = sizeof(KilnGateFunctionsApi);  // an older Kiln's table
-    CHECK(wrap::find(&later) == nullptr);
-    CHECK(wrap::find(static_cast<const LaterGf*>(nullptr)) == nullptr);
+    KilnGateFunctionsApi gf{};
+    gf.header.size = sizeof gf;
+    CHECK(wrap::find(&gf) == nullptr);
+    gf.wrap = &wrap_fn;
+    CHECK(wrap::find(&gf) == &wrap_fn);
+    gf.header.size = offsetof(KilnGateFunctionsApi, wrap);  // an older Kiln's table
+    CHECK(wrap::find(&gf) == nullptr);
+    CHECK(wrap::find(nullptr) == nullptr);
 }
 
 static void place_test() {
@@ -394,7 +388,7 @@ static void place_test() {
     hooks.revoke = &revoke;
     hooks.stats = &stats;
     hooks.open_module = &open_module;
-    LaterGf gf;
+    KilnGateFunctionsApi gf{};
     static_cast<KilnGateFunctionsApi&>(gf) = g_gf;
     gf.header.size = sizeof gf;
     gf.unsubscribe = &unsubscribe;
