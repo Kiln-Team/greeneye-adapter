@@ -15,8 +15,8 @@ namespace kgreeneye {
 bool same_code(const uint8_t* original, uintptr_t address, size_t len, const uint8_t* prologue, size_t prologue_len);
 
 // May a mod's prologue run from anywhere for as long as the game runs (kiln.hooks raw_detour_ex)? Every instruction is one
-// instruction_length knows, operands relative to the code and jumps land inside the bytes, and nothing in them is an address
-// in [lo, hi), the mod's own module. Null: it may; else why not.
+// instruction_length knows, jumps land inside the bytes, an operand relative to the code is the address of a call or a jump and
+// lies inside them too, and nothing in them is an address in [lo, hi), the mod's own module. Null: it may; else why not.
 const char* prologue_reason(const uint8_t* prologue, size_t len, uintptr_t lo, uintptr_t hi);
 
 // The length of the instruction at `code` (`n` bytes there), for what function prologues are made of; 0: not one it knows.

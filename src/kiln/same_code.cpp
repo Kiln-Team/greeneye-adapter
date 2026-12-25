@@ -143,27 +143,38 @@ const char* prologue_reason(const uint8_t* prologue, size_t len, uintptr_t lo, u
             return "brings its own first instructions, with an address in its own DLL";
     static constexpr const char* kUnknown = "brings its own first instructions, not all of them known";
     static constexpr const char* kLeaves = "brings its own first instructions, which reach out of their own bytes";
-    bool data[kMax] = {};  // the address behind a "jmp [rip+x]": not an instruction
-    for (size_t i = 0; i < len;) {
-        if (data[i]) {
-            ++i;
-            continue;
-        }
+    static constexpr const char* kData = "brings its own first instructions, one of which reads or writes among their own bytes";
+    const auto inside = [&](int64_t to, size_t bytes) { return to >= 0 && static_cast<uint64_t>(to) + bytes <= len; };
+    // Followed the way the processor goes, from the first byte and to where each jump leads: an address or other data between
+    // the instructions is never taken for one, where it could hide what stands behind it.
+    bool seen[kMax] = {};
+    size_t open[kMax + 1], count = 0;  // each place goes on it once at most
+    const auto go = [&](size_t to) {
+        if (to < len && !seen[to]) seen[to] = true, open[count++] = to;
+    };
+    go(0);
+    while (count) {
+        const size_t i = open[--count];
         const uint8_t* p = prologue + i;
         const Decoded d = decode(p, len - i);
         if (!d.length) return kUnknown;
-        const auto inside = [&](int64_t to, size_t bytes) { return to >= 0 && static_cast<uint64_t>(to) + bytes <= len; };
         const auto end = static_cast<int64_t>(i + d.length);
-        if (d.jump && !inside(end + (d.jump == 1 ? static_cast<int8_t>(p[d.length - 1]) : le32(p + d.length - 4)), 1))
-            return kLeaves;
-        if (d.modrm && (p[d.modrm] & 0xC7) == 0x05) {  // relative to the code
-            const int64_t to = end + le32(p + d.modrm + 1);
-            const bool jumps = d.modrm == 1 && p[0] == 0xFF && p[1] == 0x25;
-            if (!inside(to, jumps ? 8 : 1)) return kLeaves;
-            if (jumps)
-                for (size_t k = 0; k < 8; ++k) data[to + static_cast<int64_t>(k)] = true;
+        if (d.jump) {
+            const int64_t to = end + (d.jump == 1 ? static_cast<int8_t>(p[d.length - 1]) : le32(p + d.length - 4));
+            if (!inside(to, 1)) return kLeaves;
+            go(static_cast<size_t>(to));
         }
-        i += d.length;
+        // "call r/m" and "jmp r/m" (FF /2, FF /4), with nothing but a REX byte before them
+        const bool plain = d.modrm && p[d.modrm - 1] == 0xFF && (d.modrm == 1 || (d.modrm == 2 && (p[0] & 0xF0) == 0x40));
+        const unsigned kind = plain ? (p[d.modrm] >> 3) & 7 : 0;
+        if (d.modrm && (p[d.modrm] & 0xC7) == 0x05) {  // relative to the code: only the address of such a call or jump
+            const int64_t to = end + le32(p + d.modrm + 1);
+            const bool address = kind == 2 || kind == 4;
+            if (!inside(to, address ? 8 : 1)) return kLeaves;
+            if (!address) return kData;
+        }
+        const bool stops = kind == 4 || p[0] == 0xEB || p[0] == 0xE9 || p[0] == 0xC3 || p[0] == 0xC2;
+        if (!stops) go(static_cast<size_t>(end));
     }
     return nullptr;
 }

@@ -652,6 +652,23 @@ void prologue_reason_test() {
     CHECK(says({0x0F, 0x84, 0x00, 0x10, 0, 0}, "reach out"));                    // a near conditional jump
     CHECK(says({0x53, 0x0F, 0x05}, "not all of them known"));
     CHECK(says(Code(129, 0x90), "too many"));                                    // longer than Kiln takes
+
+    // What is an instruction is what runs, not what stands in a row: bytes of data can look like the start of an instruction
+    // that hides the next one.
+    const Code away{0xE8, 0x00, 0x10, 0, 0};  // a call that leaves the bytes
+    CHECK(says(Code{0xEB, 2, 0x48, 0xB8} + away + Code{0x90, 0x90, 0x90}, "reach out"));  // behind two bytes of data
+    CHECK(says(Code{0xEB, 1, 0xB8} + away + Code{0xC0}, "reach out"));                    // a jump into an instruction
+    CHECK(says(Code{0x75, 1, 0xB8} + away + Code{0xC0}, "reach out"));                    // that both ways lead to
+    CHECK(why(Code{0xEB, 1, 0x06, 0x90}).empty());                                        // data nobody runs, whatever it is
+    const Code call{0xFF, 0x15, 2, 0, 0, 0, 0xEB, 8};  // call [rip+2]; jmp over the address
+    CHECK(why(call + le(0x140001234) + Code{0x90}).empty());
+    CHECK(says(call + le(0x140001234) + away, "reach out"));
+    CHECK(says(Code{0xFF, 0x15, 0, 0, 0, 0} + le(0x140001234), "not all of them known"));  // comes back into the address
+    CHECK(says(Code{0xEB, 0} + jump + Code{1, 2, 3, 4}, "reach out"));                     // an address cut short
+    // a read or a write beside a jump's address: how many bytes it takes is not known, and Kiln's copy may not be writable
+    CHECK(says(Code{0xF3, 0x0F, 0x10, 0x05, 2, 0, 0, 0, 0xEB, 4, 0, 0, 0x80, 0x3F, 0x90}, "reads or writes among"));
+    CHECK(says(Code{0x89, 0x05, 2, 0, 0, 0, 0xEB, 4, 0, 0, 0, 0, 0x90}, "reads or writes among"));
+    CHECK(why({0x90, 0x75, 0xFD}).empty());  // a jump back inside the bytes ends the search too
 }
 
 int main() {
