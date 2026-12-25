@@ -274,6 +274,23 @@ json build(const Header& header, const std::vector<Mod>& mods, const record::Sna
     return doc;
 }
 
+std::vector<std::string> in_place(const json& knowledge, const std::string& id, bool server) {
+    std::vector<std::string> refs;
+    if (const json* doc = knowledge_of(knowledge, id))
+        for (const json& x : doc->value("inPlace", json::array()))
+            if (const std::string side = x.value("side", std::string()); side == "both" || side == (server ? "server" : "client"))
+                refs.push_back(x.value("ref", std::string()));
+    return refs;
+}
+
+std::string declare_in_place(const KilnGateApi& gate, KilnOwner owner, const std::vector<std::string>& refs) {
+    std::string refused;
+    for (const std::string& ref : refs)
+        if (const KilnResult rc = gate.declare_in_place(owner, KilnStr{ref.data(), ref.size()}); rc != KILN_OK)
+            refused += (refused.empty() ? "" : ", ") + ref + " (" + std::to_string(static_cast<int>(rc)) + ")";
+    return refused.empty() ? refused : "Kiln did not take its own writes of " + refused;
+}
+
 std::string line(const json& mod) {
     size_t all = 0, named = 0, functions = 0, hooks = 0, calls = 0, jumps = 0, refused = 0;
     for (const json& p : mod.value("places", json::array())) {

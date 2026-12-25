@@ -5,6 +5,7 @@
 //   run     the next start leaves that mod out; the other one starts, works, is reloaded; both state files; no secrets
 //   aside   somebody else holds the Greeneye mods: nothing starts, and the first state file stays as it is
 //   no-guard  a Kiln without kiln.start_guard: the mods simply start
+//   in-place  a mod that writes fields of the game by itself (the knowledge's Air Time): Kiln's Gate is told
 #include <windows.h>
 
 #include <cstdio>
@@ -18,6 +19,7 @@
 
 #include "kiln_native.h"
 #include "nlohmann/json.hpp"
+#include "services/kiln_gate.h"
 #include "services/kiln_gate_functions.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_start_guard.h"
@@ -237,6 +239,21 @@ static KilnResult KILN_CALL s_end(uint64_t ticket) {
     return KILN_OK;
 }
 
+// Kiln's Gate, as far as a hosted mod's owner and its in-place writes go.
+static bool g_has_gate = false;
+static std::map<KilnOwner, std::string> g_packages;
+static std::vector<std::string> g_in_place;  // "<loader>:<package> <ref>"
+static KilnResult KILN_CALL g_bind_foreign(KilnOwner, KilnStr loader, KilnStr package, KilnOwner* out) {
+    *out = 500 + g_packages.size();
+    g_packages[*out] = std::string(loader.ptr, loader.len) + ":" + std::string(package.ptr, package.len);
+    return KILN_OK;
+}
+static KilnResult KILN_CALL g_declare_in_place(KilnOwner owner, KilnStr ref) {
+    const std::string field(ref.ptr, ref.len);
+    g_in_place.push_back(g_packages[owner] + " " + field);
+    return field == "playerState[*].velocity.z" ? KILN_ERR_NOT_FOUND : KILN_OK;
+}
+
 static const void* KILN_CALL k_service(KilnStr name, uint32_t) {
     static KilnHooksApi hooks{};
     hooks.header = {sizeof hooks, KILN_HOOKS_VERSION};
@@ -257,7 +274,12 @@ static const void* KILN_CALL k_service(KilnStr name, uint32_t) {
     guard.header = {sizeof guard, KILN_START_GUARD_VERSION};
     guard.begin = &s_begin;
     guard.end = &s_end;
+    static KilnGateApi gate{};
+    gate.header = {sizeof gate, KILN_GATE_VERSION};
+    gate.bind_foreign = &g_bind_foreign;
+    gate.declare_in_place = &g_declare_in_place;
     const std::string service(name.ptr, name.len);
+    if (service == KILN_GATE_SERVICE) return g_has_gate ? &gate : nullptr;
     if (service == KILN_START_GUARD_SERVICE) return g_has_guard ? &guard : nullptr;
     return service == KILN_HOOKS_SERVICE ? static_cast<const void*>(&hooks)
          : service == KILN_GATE_FUNCTIONS_SERVICE ? &functions : nullptr;
@@ -407,6 +429,32 @@ static void no_guard() {
           "a Kiln without the guard: the mods simply start, one for API 2 too");
 }
 
+static void in_place() {
+    std::error_code ec;
+    fs::remove_all(g_game, ec);
+    fs::create_directories(g_game / "greeneye/air-time");
+    fs::copy_file("e2e_mod.dll", g_game / "greeneye/air-time/air-time.dll");
+    std::ofstream(g_game / "greeneye/air-time/mod.json")
+        << json{{"id", "air-time"}, {"name", "Air Time"}, {"version", "1.0.3"}, {"side", "both"}, {"api", 2}};
+    g_has_gate = true;
+    check(start_adapter() == KILN_NATIVE_INIT_OK, "the adapter starts");
+    check(mod_of(json_of(g_game / "kiln/state/greeneye.json"), "air-time").value("status", "") == "started", "the mod runs");
+    std::string said;
+    for (const std::string& s : g_in_place) said += s + "; ";
+    std::printf("  %s\n", said.c_str());
+    bool all = !g_in_place.empty();
+    for (const std::string& s : g_in_place) all &= s.starts_with("greeneye:air-time playerState[*].");
+    check(all && said.find(".attributes.stamina;") != std::string::npos && said.find(".velocity.x;") != std::string::npos &&
+              said.find(".outsideCountdown;") != std::string::npos,
+          "what Air Time writes itself is declared as its own");
+    size_t lines = 0;
+    {
+        std::lock_guard lock(g_mu);
+        for (const std::string& line : g_log) lines += line.find("velocity.z") != std::string::npos;
+    }
+    check(lines == 1 && logged("air-time: Kiln did not take"), "a refused field is one line of the log");
+}
+
 // Somebody else runs the mods. `host`: whom Kiln chose (null: it cannot say). `loader`: Greeneye Loader was first. `why`: a part
 // of the reason given.
 static void aside(const char* host, bool loader, const char* why) {
@@ -442,6 +490,8 @@ int main(int argc, char** argv) {
         aside("greeneye-adapter", true, "Greeneye Loader runs");
     } else if (part == "no-guard") {
         no_guard();
+    } else if (part == "in-place") {
+        in_place();
     } else {
         return 2;
     }

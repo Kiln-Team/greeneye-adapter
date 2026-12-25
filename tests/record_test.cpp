@@ -474,6 +474,35 @@ static void reporting(const char* knowledge_dir) {
     same["sameVersion"] = true;
     check(report::line(same).ends_with("; writes velocity, stamina and mana itself"), "the version that was read");
 
+    // The fields a mod writes by itself, said to Kiln's Gate as its own.
+    const json writes = json::parse(R"([{"id": "writer", "inPlace": [{"ref": "playerState[*].velocity.x", "side": "client"},
+        {"ref": "playerState[*].attributes.mana", "side": "both"}, {"ref": "playerState[*].pendingFallDamage", "side": "server"}]},
+        {"id": "quiet"}])");
+    check(report::in_place(writes, "writer", false) ==
+              std::vector<std::string>{"playerState[*].velocity.x", "playerState[*].attributes.mana"},
+          "a mod's writes on the client");
+    check(report::in_place(writes, "writer", true) ==
+              std::vector<std::string>{"playerState[*].attributes.mana", "playerState[*].pendingFallDamage"},
+          "and on the server");
+    check(report::in_place(writes, "quiet", false).empty() && report::in_place(writes, "unknown", false).empty(),
+          "a mod nothing is known of declares nothing");
+    static std::vector<std::string> said;
+    said.clear();
+    KilnGateApi gate{};
+    gate.declare_in_place = [](KilnOwner owner, KilnStr ref) -> KilnResult {
+        const std::string field(ref.ptr, ref.len);
+        said.push_back(std::to_string(owner) + " " + field);
+        return field.find("velocity") == std::string::npos ? KILN_OK : KILN_ERR_NOT_FOUND;
+    };
+    check(report::declare_in_place(gate, 41, {"playerState[*].attributes.mana"}).empty() &&
+              said == std::vector<std::string>{"41 playerState[*].attributes.mana"},
+          "declared for the mod's owner");
+    const std::string refused =
+        report::declare_in_place(gate, 41, {"playerState[*].velocity.x", "playerState[*].attributes.mana", "a.velocity"});
+    check(refused.find("playerState[*].velocity.x") != std::string::npos && refused.find("a.velocity") != std::string::npos &&
+              refused.find('\n') == std::string::npos && said.size() == 4,
+          "what the Gate does not take is one line");
+
     // The files the DLL carries parse, and the report takes every one of them.
     if (!knowledge_dir) return;
     json all = json::array();

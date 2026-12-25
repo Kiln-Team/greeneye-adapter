@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../record.h"
+#include "services/kiln_gate.h"
 
 namespace kgreeneye::report {
 
@@ -47,6 +48,12 @@ void forget_writes();  // host tests
 // `knowledge`: an array of the knowledge/<id>.json documents.
 nlohmann::json build(const Header& header, const std::vector<Mod>& mods, const record::Snapshot& record,
                      const nlohmann::json& knowledge, const Env& env);
+// The fields of the game's things that `id`'s own code writes on this side, from its knowledge ("inPlace").
+std::vector<std::string> in_place(const nlohmann::json& knowledge, const std::string& id, bool server);
+// Says them to Kiln's Gate as `owner`'s, the mod's, which then names it among their writers (declare_in_place: nothing is
+// applied and nothing put back). One line for the log about those it did not take; empty: all taken.
+std::string declare_in_place(const KilnGateApi& gate, KilnOwner owner, const std::vector<std::string>& refs);
+
 // The one line for kiln.log about a started mod of a report: "Air Time 1.4.0: 31 of 40 places by Kiln name (...)".
 std::string line(const nlohmann::json& mod);
 

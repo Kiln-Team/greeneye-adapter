@@ -152,10 +152,6 @@
      "how": "called"
     },
     {
-     "id": "render.instanceCreate",
-     "how": "called"
-    },
-    {
      "id": "render.instanceStage",
      "how": "one call redirected"
     },
@@ -180,11 +176,11 @@
      "how": "used"
     },
     {
-     "id": "render.instanceDelete",
+     "id": "render.instanceTransform",
      "how": "used"
     },
     {
-     "id": "render.instanceTransform",
+     "id": "render.removeInstances",
      "how": "used"
     },
     {

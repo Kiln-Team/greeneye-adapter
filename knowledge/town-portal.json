@@ -329,6 +329,10 @@
      "how": "used"
     },
     {
+     "id": "render.createInstance",
+     "how": "used"
+    },
+    {
      "id": "render.depthPassBegin",
      "how": "used"
     },
@@ -373,14 +377,6 @@
      "how": "used"
     },
     {
-     "id": "render.instanceCreate",
-     "how": "used"
-    },
-    {
-     "id": "render.instanceDelete",
-     "how": "used"
-    },
-    {
      "id": "render.instanceFlag",
      "how": "used"
     },
@@ -410,6 +406,10 @@
     },
     {
      "id": "render.passEnd",
+     "how": "used"
+    },
+    {
+     "id": "render.removeInstances",
      "how": "used"
     },
     {

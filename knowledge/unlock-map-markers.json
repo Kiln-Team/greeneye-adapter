@@ -152,6 +152,10 @@
      "how": "hooked"
     },
     {
+     "id": "ui.textInputDialog",
+     "how": "called"
+    },
+    {
      "id": "ui.bindingRow",
      "how": "used"
     },
@@ -317,14 +321,6 @@
      "how": "called"
     },
     {
-     "id": "render.instanceCreate",
-     "how": "called"
-    },
-    {
-     "id": "render.instanceDelete",
-     "how": "called"
-    },
-    {
      "id": "render.instanceStage",
      "how": "called"
     },
@@ -390,7 +386,15 @@
      "how": "one call redirected"
     },
     {
+     "id": "render.brickFocus",
+     "how": "one call redirected"
+    },
+    {
      "id": "render.projectionMatrix",
+     "how": "one call redirected"
+    },
+    {
+     "id": "render.sceneMesher",
      "how": "one call redirected"
     }
    ],
@@ -718,6 +722,16 @@
     "ui": 2
    },
    "draws": true
+  }
+ ],
+ "inPlace": [
+  {
+   "ref": "localCamera[*].fov",
+   "side": "client"
+  },
+  {
+   "ref": "localMap[*].zoom",
+   "side": "client"
   }
  ],
  "notes": [

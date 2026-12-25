@@ -300,6 +300,16 @@
      "how": "a call inside it redirected"
     }
    ],
+   "fields": [
+    {
+     "ref": "playerState.pendingFallDamage",
+     "how": "writes in place"
+    },
+    {
+     "ref": "playerState.velocity.y",
+     "how": "writes in place"
+    }
+   ],
    "kinds": {
     "redirect": 5,
     "state-write": 4
@@ -309,7 +319,7 @@
     "falling speed",
     "the glider"
    ],
-   "own": "Kiln has no field for a pending fall or a player's glider block"
+   "own": "Kiln has no field for a player's glider block"
   },
   {
    "what": "Developer tools in test builds",
@@ -383,6 +393,16 @@
     "call": 1,
     "lookup": 2
    }
+  }
+ ],
+ "inPlace": [
+  {
+   "ref": "playerState[*].pendingFallDamage",
+   "side": "both"
+  },
+  {
+   "ref": "playerState[*].velocity.y",
+   "side": "both"
   }
  ]
 }

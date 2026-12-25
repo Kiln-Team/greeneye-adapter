@@ -23,10 +23,14 @@ BINARIES = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
 
 # The calls a mod redirects that the adapter turns into a hook on the function itself (src/kiln/place.h kWhole).
 WHOLE = ["vfx.fxUpdate", "items.areaDeposit", "creatureFlight.flyingStep", "rules.glideStep", "players.outsideZoneTick",
-         "players.equipmentVisibility", "ui.mapMarkerMenu", "world.shroudClear"]
+         "players.equipmentVisibility", "ui.mapMarkerMenu", "world.shroudClear", "players.travelRefusal", "ui.menuButton",
+         "render.passRecord", "render.sceneMesher", "render.brickFocus", "render.veinProcess", "vfx.effectTick",
+         "render.waterRaster", "render.preWater", "render.glowPre", "render.hideThreshold"]
 
 FUNCTION_KINDS = {"hook": "hooked", "redirect": "one call redirected", "call": "called", "patch": "code changed"}
 INSIDE = "a call inside it redirected"
+# What the lists of new functions (functions/portion*.json) called a function before Kiln had it, and what Kiln calls it.
+RENAMED = {"render.instanceCreate": "render.createInstance", "render.instanceDelete": "render.removeInstances"}
 GAME_KINDS = {*FUNCTION_KINDS, "state-write"}  # the kinds that touch the game's code or data
 HOWS = {"reads", "writes in place", "same as"}
 MAX_BYTES = 200_000  # all knowledge files together: they go into the DLL
@@ -61,6 +65,27 @@ def registry_refs(schema):
     return refs
 
 
+def instance_registries(schema):
+    """The registries of things in a world. A field of the others is a definition, which no mod's code writes per thing."""
+    out = set()
+    for path in sorted(schema.glob("*.json")):
+        doc = json.loads(path.read_text())
+        if doc.get("kind") == "instance":
+            out.add(doc.get("registry") or path.stem)
+    return out
+
+
+def in_place(features, instances):
+    """The fields of things the mod's own code writes, for kiln.gate declare_in_place (the adapter says them for the mod)."""
+    sides = {}
+    for f in features:
+        for x in f.get("fields", []):
+            registry, _, field = x["ref"].partition(".")
+            if x["how"] == "writes in place" and registry in instances:
+                sides.setdefault(f"{registry}[*].{field}", set()).add(f["side"])
+    return [{"ref": ref, "side": next(iter(s)) if len(s) == 1 else "both"} for ref, s in sorted(sides.items())]
+
+
 def whole_list():
     header = ROOT / "src/kiln/place.h"
     if header.is_file():
@@ -92,7 +117,10 @@ class Maker:
         portions = [json.loads((args.functions / f"portion{n}.json").read_text()) for n in (1, 2, 3)
                     if (args.functions / f"portion{n}.json").is_file()]
         self.portion = [p for part in portions for p in part]
+        for p in self.portion:
+            p["id"] = RENAMED.get(p["id"], p["id"])
         self.refs = registry_refs(args.kiln / "schema/registry")
+        self.instances = instance_registries(args.kiln / "schema/registry")
         self.whole = whole_list()
         if args.client_exe == "none":
             entries = catalog["entries"]
@@ -127,6 +155,7 @@ class Maker:
         found = []
         if self.lists:
             m = self.lists.match(row)
+            row["_named"] = row["kind"] == "redirect" and m["named"]
             found = m["calls"] if row["kind"] == "redirect" and m["calls"] else m["at"] or m["calls"]
         if not found:
             symbol = str((row.get("game") or {}).get("symbol") or "")
@@ -244,6 +273,8 @@ class Maker:
         page = {id(f): (f.pop("_quiet", False), f.pop("_unnamed", {})) for f in features}
         doc = {"format": 1, "id": mod_id, "name": name, "version": version, "side": manifest.get("side", "client"),
                "writes": writes, "features": features}
+        if said := in_place(features, self.instances):
+            doc["inPlace"] = said
         if mod.notes:
             doc["notes"] = mod.notes
         return doc, all_rows, page
@@ -265,8 +296,9 @@ class Maker:
                 kind, found = row["kind"], row["_functions"]
                 if row["_apart"]:
                     apart[row["_apart"]] = apart.get(row["_apart"], 0) + 1
-                elif kind == "redirect":
-                    add("redirect whole" if found and all(f in self.whole for f in found) else "redirect")
+                elif kind == "redirect":  # the adapter's order: Kiln's name for the call, the whole function, the call itself
+                    add("redirect named" if row.get("_named") else
+                        "redirect whole" if found and all(f in self.whole for f in found) else "redirect")
                 elif kind in ("hook", "call"):
                     add(f"{kind} named" if found else f"{kind} unnamed")
                 elif kind == "patch":
@@ -286,10 +318,12 @@ class Maker:
             "mods' code does. Nothing here has been tried in the running game yet.",
             "",
             "The mods run as they are. What the adapter changes is how their code gets into the game: a hook a mod asks for "
-            "becomes a Kiln hook, so that Kiln mods and Greeneye mods can work on the same function. Everything else stays "
-            "the mod's own: what it calls in the game, what it writes there and what it draws. Kiln's names below say which "
-            "part of the game that is, not that Kiln does it. \"Noted with Kiln\" means that Kiln's Gate lists the changed "
-            "place and the mod's name.",
+            "becomes a Kiln hook, so that Kiln mods and Greeneye mods can work on the same function, and a single call a mod "
+            "takes over becomes a Kiln wrapper on that call where Kiln has a name for it. Everything else stays the mod's "
+            "own: what it calls in the game, what it writes there and what it draws. Where it writes a value that Kiln's "
+            "registries have, the adapter tells Kiln that the mod writes it itself. Kiln's names below say which part of "
+            "the game that is, not that Kiln does it. \"Noted with Kiln\" means that Kiln's Gate lists the changed place and "
+            "the mod's name.",
             "",
             "## All mods together",
             "",
@@ -302,9 +336,10 @@ class Maker:
             f"| {n('hook named')} |",
             f"| Run their code around one Kiln has no name for | A Kiln hook on the address, or Greeneye's own jump where Kiln "
             f"can't hook, noted with Kiln | {n('hook unnamed')} |",
-            f"| Take over a call, where that is the only call of the function | A Kiln hook on that function "
+            f"| Take over calls that Kiln has a name for | A Kiln wrapper on each such call | {n('redirect named')} |",
+            f"| Take over a call Kiln has no name for, the only call of its function | A Kiln hook on that function "
             f"| {n('redirect whole')} |",
-            f"| Take over single calls among others | The calls lead to the mod, as with Greeneye Loader, noted with Kiln "
+            f"| Take over other calls | The calls lead to the mod, as with Greeneye Loader, noted with Kiln "
             f"| {n('redirect')} |",
             f"| Change the game's code themselves | Stays, noted with Kiln | {n('patch')} |",
             f"| Call the game's functions themselves | Stays; Kiln knows the names for {n('call named')} of the entries "

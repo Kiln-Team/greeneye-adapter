@@ -262,6 +262,15 @@ std::vector<report::Mod> report_mods() {
     return out;
 }
 
+// What this mod's own code writes of the game's things (knowledge/), said to Kiln's Gate once it has started.
+void declare_writes(const std::string& id) {
+    const std::vector<std::string> refs = report::in_place(report::knowledge(), id, g_side == KILN_SIDE_SERVER);
+    const auto* gate = H.service<KilnGateApi>(KILN_GATE_SERVICE, KILN_GATE_VERSION);
+    if (refs.empty() || !gate || !gate->declare_in_place) return;
+    if (const std::string refused = report::declare_in_place(*gate, gate_owner_of(id), refs); !refused.empty())
+        Log("%s: %s", id.c_str(), refused.c_str());
+}
+
 void start_report() {
     report::Source source;
     source.api = H.api;
@@ -459,6 +468,7 @@ void start(bool hooks) {
         e.status = ok ? "started" : "failed";
         if (!ok) e.reason = line;
         started += ok;
+        if (ok) declare_writes(e.id);
         Log("%s %s (%s): %s", e.name.c_str(), e.version.c_str(), e.origin.c_str(), line.c_str());
     }
     hot::InstallSafePoint();

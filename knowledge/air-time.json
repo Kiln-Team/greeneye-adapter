@@ -18,6 +18,10 @@
    "side": "both"
   },
   {
+   "name": "the countdown",
+   "side": "both"
+  },
+  {
    "name": "velocity",
    "side": "both"
   },
@@ -133,9 +137,18 @@
      "how": "used"
     }
    ],
+   "fields": [
+    {
+     "ref": "playerState.outsideCountdown",
+     "how": "writes in place"
+    }
+   ],
    "kinds": {
     "redirect": 2
-   }
+   },
+   "writes": [
+    "the countdown"
+   ]
   },
   {
    "what": "Dive, steer tighter, glide slower, boost, loop and hover, with the speed reaching your character",
@@ -194,14 +207,27 @@
      "how": "used"
     }
    ],
+   "fields": [
+    {
+     "ref": "playerState.velocity.x",
+     "how": "writes in place"
+    },
+    {
+     "ref": "playerState.velocity.y",
+     "how": "writes in place"
+    },
+    {
+     "ref": "playerState.velocity.z",
+     "how": "writes in place"
+    }
+   ],
    "kinds": {
     "redirect": 6,
     "state-write": 1
    },
    "writes": [
     "velocity"
-   ],
-   "own": "Kiln has no field for a character's flight speed"
+   ]
   },
   {
    "what": "No fall damage",
@@ -233,11 +259,14 @@
      "how": "one call redirected"
     },
     {
+     "id": "render.sceneInstanceTransform",
+     "how": "one call redirected"
+    },
+    {
      "id": "render.skeletonSubmit",
      "how": "one call redirected"
     }
    ],
-   "unnamed": 1,
    "kinds": {
     "redirect": 4
    }
@@ -266,6 +295,20 @@
     {
      "id": "players.travelRefusal",
      "how": "one call redirected"
+    }
+   ],
+   "fields": [
+    {
+     "ref": "playerState.velocity.x",
+     "how": "writes in place"
+    },
+    {
+     "ref": "playerState.velocity.y",
+     "how": "writes in place"
+    },
+    {
+     "ref": "playerState.velocity.z",
+     "how": "writes in place"
     }
    ],
    "kinds": {
@@ -503,6 +546,32 @@
     "ui": 2
    },
    "draws": true
+  }
+ ],
+ "inPlace": [
+  {
+   "ref": "playerState[*].attributes.mana",
+   "side": "both"
+  },
+  {
+   "ref": "playerState[*].attributes.stamina",
+   "side": "both"
+  },
+  {
+   "ref": "playerState[*].outsideCountdown",
+   "side": "both"
+  },
+  {
+   "ref": "playerState[*].velocity.x",
+   "side": "both"
+  },
+  {
+   "ref": "playerState[*].velocity.y",
+   "side": "both"
+  },
+  {
+   "ref": "playerState[*].velocity.z",
+   "side": "both"
   }
  ]
 }

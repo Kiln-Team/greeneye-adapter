@@ -37,6 +37,10 @@
    "side": "client",
    "functions": [
     {
+     "id": "players.isLocalPlayer",
+     "how": "one call redirected"
+    },
+    {
      "id": "render.instanceStage",
      "how": "one call redirected"
     },
@@ -61,7 +65,6 @@
      "how": "one call redirected"
     }
    ],
-   "unnamed": 1,
    "kinds": {
     "call": 4,
     "redirect": 3,

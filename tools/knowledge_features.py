@@ -51,6 +51,9 @@ INSIDE = ["embervale-teleport/032", "embervale-teleport/033", "embervale-telepor
           "hollow-halls-progression/017", "town-portals/003", "town-portals/004"]
 
 
+VELOCITY = [(f"playerState.velocity.{axis}", "writes in place") for axis in "xyz"]
+
+
 class Mod:
     def __init__(self, audit, manifest, features, fns=None, short=None, notes=()):
         self.audit, self.manifest, self.features, self.fns, self.short = audit, manifest, features, fns or {}, short
@@ -70,15 +73,17 @@ MODS = [
           writes=["stamina", "mana"], field_rows="18"),
         F("The next flight starts with all your air jumps and updrafts again", "19", writes=["jump state"],
           own="Kiln has no field for the jump counter and the updraft flag"),
-        F("A longer countdown above the world border", "20-21", also=["world.playerSystem"]),
+        F("A longer countdown above the world border", "20-21", fields=[("playerState.outsideCountdown", "writes in place")],
+          writes=["the countdown"], also=["world.playerSystem"]),
         F("Dive, steer tighter, glide slower, boost, loop and hover, with the speed reaching your character", "22-28",
-          writes=["velocity"], own="Kiln has no field for a character's flight speed",
+          fields=VELOCITY, writes=["velocity"], field_rows="26",
           also=["players.gravity", "players.motion", "players.writeMotion", "players.writeAttributes", "players.buttonHeld",
                 "creatureFlight.writeVelocity", "combat.addToAttribute"]),
         F("No fall damage", "29", also=["players.fallDamage"]),
         F("The camera, the glider wing, your body and your gear move along with the tricks", "30-33"),
         F("Knows where you are and when you land", "34", fields=[("localPlayer.entity", "reads")]),
-        F("Fast travel while gliding, hanging still in the air while the spell plays", "35-37", writes=["velocity"]),
+        F("Fast travel while gliding, hanging still in the air while the spell plays", "35-37", fields=VELOCITY,
+          writes=["velocity"], field_rows="37"),
         F("Aim a dive at the ground, a building or an object and let it fly you there", "38-41", writes=["steering"],
           own="Kiln has no field for the player's steering input"),
         F("Mining cursor and spray effects from the game, and the glide hotbar hidden", "42-44", also=["vfx.*"]),
@@ -132,7 +137,9 @@ MODS = [
           own="Kiln's teleport moves a player at once, this waits for the ground and can bring you back"),
         F("Stays under the world's ceiling and knows the ground far away", "50-51"),
         F("No fall damage and a slower fall while you travel, and your glider afterwards", "52-60",
-          writes=["fall damage", "falling speed", "the glider"], own="Kiln has no field for a pending fall or a player's glider block"),
+          fields=[("playerState.pendingFallDamage", "writes in place"), ("playerState.velocity.y", "writes in place")],
+          writes=["fall damage", "falling speed", "the glider"], own="Kiln has no field for a player's glider block",
+          field_rows="53,55,59"),
         F("Developer tools in test builds", "63", quiet=True),
     ], fns={
         43: ["world.currentEntityId"], 44: ["world.markWritten"], 45: ["world.queuePush"],

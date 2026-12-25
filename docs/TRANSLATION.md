@@ -2,7 +2,7 @@
 
 Made by `tools/knowledge.py` from a reading of the mods' sources; change that, not this page. It says what the mods' code does. Nothing here has been tried in the running game yet.
 
-The mods run as they are. What the adapter changes is how their code gets into the game: a hook a mod asks for becomes a Kiln hook, so that Kiln mods and Greeneye mods can work on the same function. Everything else stays the mod's own: what it calls in the game, what it writes there and what it draws. Kiln's names below say which part of the game that is, not that Kiln does it. "Noted with Kiln" means that Kiln's Gate lists the changed place and the mod's name.
+The mods run as they are. What the adapter changes is how their code gets into the game: a hook a mod asks for becomes a Kiln hook, so that Kiln mods and Greeneye mods can work on the same function, and a single call a mod takes over becomes a Kiln wrapper on that call where Kiln has a name for it. Everything else stays the mod's own: what it calls in the game, what it writes there and what it draws. Where it writes a value that Kiln's registries have, the adapter tells Kiln that the mod writes it itself. Kiln's names below say which part of the game that is, not that Kiln does it. "Noted with Kiln" means that Kiln's Gate lists the changed place and the mod's name.
 
 ## All mods together
 
@@ -12,11 +12,12 @@ Each number counts entries of the audit. One entry is one thing a mod does, some
 |---|---|---|
 | Run their code around a function of the game that Kiln knows by name | A Kiln hook on that function | 81 |
 | Run their code around one Kiln has no name for | A Kiln hook on the address, or Greeneye's own jump where Kiln can't hook, noted with Kiln | 6 |
-| Take over a call, where that is the only call of the function | A Kiln hook on that function | 8 |
-| Take over single calls among others | The calls lead to the mod, as with Greeneye Loader, noted with Kiln | 70 |
+| Take over calls that Kiln has a name for | A Kiln wrapper on each such call | 27 |
+| Take over a call Kiln has no name for, the only call of its function | A Kiln hook on that function | 12 |
+| Take over other calls | The calls lead to the mod, as with Greeneye Loader, noted with Kiln | 39 |
 | Change the game's code themselves | Stays, noted with Kiln | 10 |
 | Call the game's functions themselves | Stays; Kiln knows the names for 113 of the entries | 117 |
-| Write the game's data themselves, some of it for one moment only | Stays; 5 of the entries write values that Kiln's registries have too | 50 |
+| Write the game's data themselves, some of it for one moment only | Stays; 10 of the entries write values that Kiln's registries have too | 50 |
 
 30 more entries are left out: not the game's own code or data in a released mod, but 12 between two mods or to Windows and Steam, 9 that say how others are done or do them a second way, 6 for developers' builds, 3 about the mod's own things.
 
@@ -42,11 +43,11 @@ Settings, keys, starting up and reloading are left out below: every mod has them
 | Jump again in the air, call an updraft twice and skip the roll after a braced landing | Takes over calls of `abilities.abilityTest`, `abilities.startSequence`, `abilities.triggerSequence`, `players.jumpStep`, `skills.isUnlocked`. 1 place without a name in Kiln. |  |
 | Stamina and mana never run out while gliding or air jumping |  | Writes stamina and mana. Kiln's registry shows it as `playerState.attributes.stamina`, `playerState.attributes.mana`. |
 | The next flight starts with all your air jumps and updrafts again |  | Writes jump state. Kiln has no field for the jump counter and the updraft flag. |
-| A longer countdown above the world border | Hook on `players.outsideZoneTick`. Takes over calls of `world.iterNext`. | Uses 1 function of the game. |
-| Dive, steer tighter, glide slower, boost, loop and hover, with the speed reaching your character | Takes over calls of `combat.actorStateTest`, `content.itemRegistryFind`, `players.terminalFallSpeed`, `world.iterNext`. Hook on `creatureFlight.flyingStep`, `rules.glideStep`. | Writes velocity. Uses 7 functions of the game. Kiln has no field for a character's flight speed. |
+| A longer countdown above the world border | Hook on `players.outsideZoneTick`. Takes over calls of `world.iterNext`. | Writes the countdown. Uses 1 function of the game. Kiln's registry shows it as `playerState.outsideCountdown`. |
+| Dive, steer tighter, glide slower, boost, loop and hover, with the speed reaching your character | Takes over calls of `combat.actorStateTest`, `content.itemRegistryFind`, `players.terminalFallSpeed`, `world.iterNext`. Hook on `creatureFlight.flyingStep`, `rules.glideStep`. | Writes velocity. Uses 7 functions of the game. Kiln's registry shows it as `playerState.velocity.x`, `playerState.velocity.y`, `playerState.velocity.z`. |
 | No fall damage | Takes over calls of `world.iterNext`. | Uses 1 function of the game. |
-| The camera, the glider wing, your body and your gear move along with the tricks | Takes over calls of `camera.transform`, `render.skeletonSubmit`. Hook on `players.equipmentVisibility`. 1 place without a name in Kiln. |  |
-| Fast travel while gliding, hanging still in the air while the spell plays | Takes over calls of `combat.actorStateTest`, `players.travelRefusal`. | Writes velocity. |
+| The camera, the glider wing, your body and your gear move along with the tricks | Takes over calls of `camera.transform`, `render.sceneInstanceTransform`, `render.skeletonSubmit`. Hook on `players.equipmentVisibility`. |  |
+| Fast travel while gliding, hanging still in the air while the spell plays | Takes over calls of `combat.actorStateTest`. Hook on `players.travelRefusal`. | Writes velocity. Kiln's registry shows it as `playerState.velocity.x`, `playerState.velocity.y`, `playerState.velocity.z`. |
 | Aim a dive at the ground, a building or an object and let it fly you there | Hook on `vfx.fxUpdate`. | Writes steering. Uses 2 functions of the game. Kiln has no field for the player's steering input. |
 | Mining cursor and spray effects from the game, and the glide hotbar hidden | Hook on `ui.playStateUi`. | Uses 5 functions of the game. |
 | A settings panel in the game's look, with key hints, previews and the controller | Takes over calls of `ui.hintRow`. | Uses 11 functions of the game. |
@@ -81,7 +82,7 @@ Without touching the game's code or data:
 | What it does | Its code in the game | What it does to the game itself |
 |---|---|---|
 | Unlimited time in the Shroud |  | Changes the game's code in `rules.fogResistanceUpdate`. Kiln has its own way to do this: `playerState.rules.shroudFreeze`. |
-| Fast travel and building inside the Shroud | Takes over calls of `players.travelRefusal`. Hook on `world.shroudClear`. | Kiln has its own way to do this: `playerState.rules.ignoreShroud`. |
+| Fast travel and building inside the Shroud | Hook on `players.travelRefusal`, `world.shroudClear`. | Kiln has its own way to do this: `playerState.rules.ignoreShroud`. |
 | Knows whether the world runs on this computer or on a server, and asks the host what it may do | Hook on `world.serverCursorSystem`. |  |
 | The Shroud timer hides while it is full, and a full timer shows the infinity sign | Takes over calls of `ui.hudShroudTimer`. Hook on `ui.nativeTextLine`. |  |
 | Thins the Shroud's fog, its white walls and the clouds round Shroud Roots | Takes over calls of `render.instanceStage`. | Writes fog. Uses 1 function of the game. Kiln's fog fields don't fade by distance from the camera as this does, and the clouds have no field. Kiln's registry shows it as `fog.barrier.dangerous`, `fog.barrier.deadly`. |
@@ -102,10 +103,10 @@ Without touching the game's code or data:
 | The map stays still while you hold |  | Writes the map's hold. Uses 1 function of the game. Kiln has no field for the map's hold. |
 | A hold ring, countdown and arrival notices in the game's look, with a portrait, in your language | Hook on `ui.commandLoop`, `ui.playStateUi`. | Uses 14 functions of the game. |
 | Asks the host to teleport you on someone else's server, also with text chat off |  | Writes the text chat switch. Uses 1 function of the game. Kiln cannot send a hidden chat line for a mod. |
-| The game's own teleport cast, also where the game forbids travel, in the air and under water | Takes over calls of `players.travelRefusal`. Takes over calls inside `world.playerSystem`. | Writes the teleport cast. Kiln has no call that starts a player's teleport. |
+| The game's own teleport cast, also where the game forbids travel, in the air and under water | Hook on `players.travelRefusal`. Takes over calls inside `world.playerSystem`. | Writes the teleport cast. Kiln has no call that starts a player's teleport. |
 | You arrive on solid ground, and the first trip plays a prank | Hook on `chat.chatLogAdd`, `net.serverReceive`, `queries.resetBoundsSet`. Takes over calls inside `world.guardedTeleportUpdate`. | Writes the teleport target. Uses 5 functions of the game. Kiln's teleport moves a player at once, this waits for the ground and can bring you back. |
 | Stays under the world's ceiling and knows the ground far away | Hook on `world.groundQuery`. |  |
-| No fall damage and a slower fall while you travel, and your glider afterwards | Takes over calls inside `players.fallDamage`, `players.fallDetection`, `players.glider`, `players.gravity`, `players.motion`. | Writes fall damage, falling speed and the glider. Kiln has no field for a pending fall or a player's glider block. |
+| No fall damage and a slower fall while you travel, and your glider afterwards | Takes over calls inside `players.fallDamage`, `players.fallDetection`, `players.glider`, `players.gravity`, `players.motion`. | Writes fall damage, falling speed and the glider. Kiln has no field for a player's glider block. Kiln's registry shows it as `playerState.pendingFallDamage`, `playerState.velocity.y`. |
 
 Without touching the game's code or data:
 
@@ -141,7 +142,7 @@ Without touching the game's code or data:
 | Shift+F opens a search box with suggestions, in your language | Takes over calls of `chat.textInputState`. Hook on `ui.playStateUi`. 1 place without a name in Kiln. | Uses 6 functions of the game. |
 | Typing and the mouse go to the search box, not the game |  | Writes typing state and mouse speed. Kiln has no field for the text box's state or the mouse speed. |
 | Also searches from the Skills page | Hook on `skills.treePage`. Takes over calls of `ui.actionHint`, `ui.actionHints`. | Uses 1 function of the game. |
-| Found chests glow, show through walls and on a compass strip | Takes over calls of `render.instanceStage`, `world.iterNext`. Hook on `render.outlineColour`, `ui.spatialHud`. 1 place without a name in Kiln. | Uses 8 functions of the game. |
+| Found chests glow, show through walls and on a compass strip | Takes over calls of `render.instanceStage`, `world.iterNext`. Hook on `render.outlineColour`, `ui.spatialHud`. 1 place without a name in Kiln. | Uses 7 functions of the game. |
 | Found items light up in chests, windows, crafting and on their icons | Hook on `ui.chestWindow`, `ui.drawImageColour`, `ui.itemIcon`, `ui.itemSlotDraw`. | Uses 4 functions of the game. |
 | Marks sit under the map mod's minimap, and the map mod can pin and borrow the search |  | Writes draw order. |
 | Knows your base, what is in every chest and what you have unlocked |  | Uses 3 functions of the game. |
@@ -177,7 +178,7 @@ Without touching the game's code or data:
 
 | What it does | Its code in the game | What it does to the game itself |
 |---|---|---|
-| Travel to a Return Beacon you reached, from the world map | Hook on `ui.mapMarkerMenu`. Takes over calls of `ui.menuButton`. | Uses 2 functions of the game. |
+| Travel to a Return Beacon you reached, from the world map | Hook on `ui.mapMarkerMenu`, `ui.menuButton`. | Uses 2 functions of the game. |
 | A loading screen and notices in the game's look, with a picture of the hall, in your language | Hook on `ui.commandLoop`, `ui.playStateUi`. | Uses 14 functions of the game. |
 | Asks the host and travels over hidden chat lines, also with text chat off | Hook on `chat.chatLogAdd`. | Writes the text chat switch. Uses 1 function of the game. Kiln cannot send a hidden chat line for a mod. |
 | The host records reached beacons and finished halls per account | Hook on `net.serverReceive`. Takes over calls inside `world.playerSystem`. | Uses 3 functions of the game. |
@@ -193,7 +194,7 @@ Without touching the game's code or data:
 
 | What it does | Its code in the game | What it does to the game itself |
 |---|---|---|
-| A light on your character and on other players | Takes over calls of `render.instanceStage`, `world.iterNext`. 1 place without a name in Kiln. | Uses 4 functions of the game. |
+| A light on your character and on other players | Takes over calls of `players.isLocalPlayer`, `render.instanceStage`, `world.iterNext`. | Uses 4 functions of the game. |
 | A settings panel in the game's look that keeps the mouse and keys | Hook on `ui.playStateUi`. | Writes key hints. Uses 17 functions of the game. |
 
 Without touching the game's code or data:
@@ -230,16 +231,16 @@ Without touching the game's code or data:
 | What it does | Its code in the game | What it does to the game itself |
 |---|---|---|
 | Hidden markers on the map, real places keep their icons, chest and locked-travel marker types | Hook on `markers.mapIconDraw`, `markers.mapName`, `markers.mapPinDraw`, `markers.mapPlateDraw`, `markers.typeRecord`, `ui.mapRebuildMarkers`. 1 place without a name in Kiln. | Changes the game's code in `markers.replicateHiddenTest`. Writes map markers. Kiln's map markers can do only some of this. |
-| A Map Key and filter panel, a marker menu and key hints on the World Map | Hook on `ui.actionHint`, `ui.actionHints`, `ui.mapFilterMenu`, `ui.mapInput`, `ui.mapMarkerMenu`, `ui.menuButton`, `ui.menuWindow`. | Uses 9 functions of the game. |
+| A Map Key and filter panel, a marker menu and key hints on the World Map | Hook on `ui.actionHint`, `ui.actionHints`, `ui.mapFilterMenu`, `ui.mapInput`, `ui.mapMarkerMenu`, `ui.menuButton`, `ui.menuWindow`. | Uses 10 functions of the game. |
 | Fog of war colour and opacity on the map |  | Changes the game's code in `ui.mapCanvasDraw`. Kiln has no field for the World Map's fog colour. |
 | How much of the map you clear as you walk | Hook on `rules.fogDiscover`. | Kiln has its own way to do this: `movement.discoveryRange`. |
 | Dungeon maps with floors, held to the hall |  | Changes the game's code. |
 | A minimap with clock, weather and contour lines | Hook on `render.pipelineShaderCreate`, `render.shaderModuleCreate`, `ui.playStateUi`. | Writes map view. Uses 2 functions of the game. Kiln's registry shows it as `localMap.zoom`. |
 | Player arrows, pings and shared pins with others who have the mod | Hook on `markers.mapPlayers`, `pins.create`, `pins.remove`, `world.playerSystem`. | Writes arrow colours. Uses 1 function of the game. |
 | Chat lines of the mod's own protocol stay out of the chat | Hook on `chat.chatLogAdd`. |  |
-| Outlines show chests and veins through walls | Takes over calls of `render.instanceStage`, `world.iterNext`. 2 places without a name in Kiln. | Uses 11 functions of the game. |
+| Outlines show chests and veins through walls | Takes over calls of `render.instanceStage`, `world.iterNext`. 2 places without a name in Kiln. | Uses 9 functions of the game. |
 | Wells and barrels you build show as water | Takes over calls of `world.iterBegin`. |  |
-| A live 3D view and base photos at noon and midnight | Takes over calls of `camera.transform`, `render.projectionMatrix`. | Writes camera and time of day, light reach and mouse and key input. Only while the view or a photo runs. Kiln's registry shows it as `localCamera.fov`. |
+| A live 3D view and base photos at noon and midnight | Takes over calls of `camera.transform`, `render.projectionMatrix`. Hook on `render.brickFocus`, `render.sceneMesher`. | Writes camera and time of day, light reach and mouse and key input. Only while the view or a photo runs. Kiln's registry shows it as `localCamera.fov`. |
 | Sharper HD map pictures and vein surfaces | 2 places without a name in Kiln. | Changes the game's code. Uses 16 functions of the game and some without a name in Kiln. |
 | The minimap takes the mouse and the controller when you want it |  | Writes mouse speed. Kiln has no field for the mouse speed. |
 | Draws its panels with the game's UI toolkit |  | Writes draw order and the map's edge. Uses 24 functions of the game. |

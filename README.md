@@ -10,6 +10,8 @@ Greeneye Loader and of kiln-greeneye, the host Kiln brings along for these mods.
 - Starts the mods in `<game>/greeneye/<mod>/` and those in Kiln's profile, by the same rules as kiln-greeneye.
 - Puts their hooks into Kiln's own wherever Kiln can hook the place, so Kiln mods and Greeneye mods can work on the same
   function of the game. Where it can't, the mod gets the jump Greeneye Loader would have written.
+- Takes a single call a mod redirects through Kiln's wrapper on that call, where Kiln has a name for it.
+- Tells Kiln which fields of the game a mod writes by itself, where Kiln's registries have them (from `knowledge/`).
 - Tells Kiln which mod changed which place in the game's code, also when the mod did it by itself.
 - Writes each mod's start down for Kiln's crash guard, as kiln-greeneye does: a mod that took the game down while it
   started is skipped until its DLL changes or "Try again" on the Mods page.
@@ -31,6 +33,8 @@ Greeneye Loader and of kiln-greeneye, the host Kiln brings along for these mods.
 | `state/greeneye-adapter.json` | Per mod: each hook, redirected call and code change, with Kiln's name for the place where it has one, and what the mod looked for and didn't find |
 | `state/greeneye.json` | Which mods run, and why one doesn't. The same file kiln-greeneye writes, for the launcher and the Mods page |
 | `logs/greeneye-loader.log` | The adapter's and the mods' lines, also in Kiln's own log |
+
+`<game>/greeneye/hooks.txt` is Greeneye Loader's list of the places patched for the mods, and what was there before.
 
 [docs/TRANSLATION.md](docs/TRANSLATION.md) says for the 12 released mods what each feature does in the game and what of it goes
 through Kiln. It comes from reading their sources.

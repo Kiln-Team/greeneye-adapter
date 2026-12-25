@@ -18,7 +18,6 @@ namespace {
 constexpr DWORD kEvery = 2000;  // ms between looks at the record
 
 Source g_source;
-nlohmann::json g_knowledge;
 uint64_t g_revision = 0;
 std::map<std::string, unsigned> g_generations;  // by mod id, as last written
 std::map<std::string, std::string> g_lines;     // by mod id, as last logged
@@ -119,7 +118,7 @@ void write(const std::vector<Mod>& mods) {
     g_revision = record::revision();
     g_generations.clear();
     for (const Mod& m : mods) g_generations[m.id] = m.generation;
-    const nlohmann::json doc = build(header(), mods, record::snapshot(), g_knowledge, env());
+    const nlohmann::json doc = build(header(), mods, record::snapshot(), knowledge(), env());
     // A path or a text of the mod's that is no UTF-8 must not stop the report.
     const std::string text = doc.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
     if (!kcompat::write_file_atomic(g_source.file, text) && g_source.log)
@@ -159,10 +158,15 @@ DWORD WINAPI watch(LPVOID) {
 
 }  // namespace
 
+const nlohmann::json& knowledge() {
+    static const nlohmann::json parsed =
+        nlohmann::json::parse(std::begin(kKnowledge), std::end(kKnowledge), nullptr, false);
+    return parsed;
+}
+
 void start(const Source& source) {
     g_source = source;
     try {
-        g_knowledge = nlohmann::json::parse(std::begin(kKnowledge), std::end(kKnowledge), nullptr, false);
         const std::vector<Mod> mods = g_source.mods();
         write(mods);
         if (mods.empty()) return;

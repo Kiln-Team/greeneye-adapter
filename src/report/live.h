@@ -30,4 +30,7 @@ struct Source {
 // With no mods there is no thread. It needs no end: Kiln never unloads the DLL, and a file is replaced whole or not at all.
 void start(const Source& source);
 
+// What the DLL carries about the mods (knowledge/*.json). Any thread.
+const nlohmann::json& knowledge();
+
 }  // namespace kgreeneye::report

@@ -342,5 +342,11 @@
    },
    "draws": true
   }
+ ],
+ "inPlace": [
+  {
+   "ref": "inventoryState[*].slots",
+   "side": "both"
+  }
  ]
 }
