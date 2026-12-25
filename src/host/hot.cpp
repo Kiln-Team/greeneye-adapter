@@ -43,8 +43,9 @@
 // function's start, and the few detours that read registers of the calling function go in front of every other wrapper there
 // (place.h kRegisterReaders). Else one whose function is on kWhole and has no other caller is a hook on the function
 // (WholeCall), with priority 2: its detour ran at the call, before anything at the function's start. Any other redirected call
-// stays a call patch, and so does one on top of a call patch of ours (the newest runs first). A place inside a function, a
-// mod's prologue that does more than move the game's instructions (kiln/same_code.h), a function Kiln takes no hook on and one
+// stays a call patch, and so does one on top of a call patch of ours (the newest runs first). A mod's prologue that does more
+// than move the game's instructions (kiln/same_code.h) is handed to Kiln to run behind its chain (raw_detour_ex). A place
+// inside a function, a prologue that cannot run from anywhere or that Kiln refuses, a function Kiln takes no hook on and one
 // with an own jump in front of Kiln's (OwnJumpInFront) keep Greeneye's own jump. Every place a generation got when it became
 // active is recorded (record.h) with its route and, when a better one was not taken, why.
 //
@@ -578,8 +579,9 @@ bool OwnJumpInFront(const uint8_t* target)
 }
 constexpr const char* kInFront = "an earlier hook of this function is Greeneye's own jump in front of Kiln's hooks";
 
-// Where Kiln may hook the start of s; else why s keeps Greeneye's own jump. Also sets s.reached (and s.module).
-const char* KilnSpot(Slot& s, const uint8_t* code, size_t codeSize, place::Spot& spot)
+// Where Kiln may hook the start of s; else why s keeps Greeneye's own jump. Also sets s.reached (and s.module). `mod` is the
+// DLL of the mod that asks.
+const char* KilnSpot(Slot& s, HMODULE mod, const uint8_t* code, size_t codeSize, place::Spot& spot)
 {
     spot = {reinterpret_cast<uintptr_t>(s.target)};
     const bool inExe = InExe(spot.target);
@@ -600,7 +602,19 @@ const char* KilnSpot(Slot& s, const uint8_t* code, size_t codeSize, place::Spot&
         spot.module_path = s.modulePath.c_str();
     }
     s.reached = s.target;
-    if (code && !SamePrologue(s, inExe, code, codeSize)) return "brings its own first instructions";
+    if (code && !SamePrologue(s, inExe, code, codeSize)) {
+        // More than a copy of the game's instructions: Kiln runs the mod's bytes itself when they can run from anywhere.
+        std::vector<uint8_t> theirs(codeSize);
+        uint8_t* base = nullptr;
+        size_t size = 0;
+        std::string name;
+        if (!inExe || !Copy(theirs.data(), code, codeSize) || !ModuleOf(reinterpret_cast<uint8_t*>(mod), base, size, name))
+            return "brings its own first instructions";
+        const auto lo = reinterpret_cast<uintptr_t>(base);
+        if (const char* why = kgreeneye::prologue_reason(theirs.data(), theirs.size(), lo, lo + size)) return why;
+        spot.prologue = std::move(theirs);
+        spot.replaced = s.length;
+    }
     if (StagedAt(s.target, false)) return "an earlier hook of the same start at this place is Greeneye's own jump";
     if (OwnJumpInFront(s.target)) return kInFront;
     return nullptr;
@@ -800,7 +814,7 @@ void* TryHook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size
     if (!s) return Refuse(nullptr);
     bool refused = false;
     place::Spot spot;
-    const char* not_kiln = g_chain ? KilnSpot(*s, code, codeSize, spot) : "Kiln's hooks are not available";
+    const char* not_kiln = g_chain ? KilnSpot(*s, g->module, code, codeSize, spot) : "Kiln's hooks are not available";
     if (not_kiln) s->why = not_kiln;
     if (!not_kiln && ChainHook(*s, spot, &refused)) {
         // Kiln's hook: nothing is patched, the thunk is passing through until Swap

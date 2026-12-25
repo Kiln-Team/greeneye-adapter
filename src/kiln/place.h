@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "kiln_api.h"
 #include "kiln/names.h"
@@ -75,6 +76,10 @@ struct Spot {
     const char* module_path = nullptr;
     bool call = false;  // stands for the function's only call, which the mod asked for (kWhole): runs before the hooks at its start
     uintptr_t site = 0;  // not 0: only the call here, by Kiln's name for it (wrap_call); `target` is the function it goes to
+    // Not empty: the mod's own first instructions, more than a copy of the game's and able to run anywhere (same_code.h).
+    // They do what the first `replaced` bytes of the function did; Kiln runs them behind the chain (raw_detour_ex).
+    std::vector<uint8_t> prologue{};
+    size_t replaced = 0;
 };
 
 // What Kiln took.
@@ -103,6 +108,8 @@ public:
 
 private:
     KilnResult place_call(KilnOwner owner, const std::string& mod_id, const Spot& spot, void* fn, void** original, Chained* out);
+    KilnResult place_brought(KilnOwner owner, const Spot& spot, const KilnHookOrder& order, bool listed, void* fn, void** original,
+                             Chained* out);
 
     Kiln kiln_;
 };

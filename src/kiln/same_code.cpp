@@ -67,30 +67,37 @@ bool leaves_rax(const uint8_t* p, size_t n) {
 }
 }  // namespace
 
-size_t instruction_length(const uint8_t* code, size_t n) {
+namespace {
+struct Decoded {
+    size_t length = 0;  // 0: not an instruction it knows
+    size_t modrm = 0;   // where its ModRM byte is; 0: it has none
+    size_t jump = 0;    // bytes of a jump's or call's relative operand, its last ones; 0: none
+};
+
+Decoded decode(const uint8_t* code, size_t n) {
     size_t i = 0;
     bool wide = false, narrow = false;
     while (i < n && (code[i] == 0x66 || code[i] == 0xF2 || code[i] == 0xF3 || code[i] == 0x64 || code[i] == 0x65 ||
                      code[i] == 0x2E || code[i] == 0x3E))
         narrow |= code[i++] == 0x66;
     if (i < n && (code[i] & 0xF0) == 0x40) wide = code[i++] & 8;
-    if (i >= n) return 0;
+    if (i >= n) return {};
     const uint8_t op = code[i++];
     const size_t word = narrow && !wide ? 2 : 4;  // an immediate of the operand's size
     bool modrm = false;
-    size_t imm = 0;
+    size_t imm = 0, jump = 0, at = 0;
     if (op == 0x0F) {
-        if (i >= n) return 0;
+        if (i >= n) return {};
         const uint8_t second = code[i++];
-        if (second >= 0x80 && second <= 0x8F) imm = 4;
+        if (second >= 0x80 && second <= 0x8F) imm = jump = 4;
         else if (second == 0x70 || second == 0xC2 || second == 0xC6 || second == 0xBA) modrm = true, imm = 1;
         else if (two_byte_modrm(second)) modrm = true;
-        else return 0;
+        else return {};
     } else if (op < 0x40) {  // add, or, adc, sbb, and, sub, xor, cmp
         if ((op & 7) <= 3) modrm = true;
         else if ((op & 7) == 4) imm = 1;
         else if ((op & 7) == 5) imm = word;
-        else return 0;
+        else return {};
     } else if ((op >= 0x50 && op <= 0x5F) || (op >= 0x90 && op <= 0x99) || op == 0x9C || op == 0x9D || op == 0xC3 || op == 0xCC) {
     } else if (op == 0x63 || (op >= 0x84 && op <= 0x8F) || (op >= 0xD0 && op <= 0xD3) || op == 0xFE || op == 0xFF) {
         modrm = true;
@@ -98,7 +105,9 @@ size_t instruction_length(const uint8_t* code, size_t n) {
         modrm = true, imm = 1;
     } else if (op == 0x81 || op == 0xC7 || op == 0x69) {
         modrm = true, imm = word;
-    } else if ((op >= 0x70 && op <= 0x7F) || op == 0x6A || op == 0xA8 || (op >= 0xB0 && op <= 0xB7) || op == 0xEB) {
+    } else if ((op >= 0x70 && op <= 0x7F) || op == 0xEB) {
+        imm = jump = 1;
+    } else if (op == 0x6A || op == 0xA8 || (op >= 0xB0 && op <= 0xB7)) {
         imm = 1;
     } else if (op == 0x68 || op == 0xA9) {
         imm = word;
@@ -107,19 +116,56 @@ size_t instruction_length(const uint8_t* code, size_t n) {
     } else if (op == 0xC2) {
         imm = 2;
     } else if (op == 0xE8 || op == 0xE9) {
-        imm = 4;
+        imm = jump = 4;
     } else if (op == 0xF6 || op == 0xF7) {
         modrm = true;
         if (i < n && ((code[i] >> 3) & 7) <= 1) imm = op == 0xF6 ? 1 : word;  // test has an immediate
     } else {
-        return 0;
+        return {};
     }
     if (modrm) {
         const size_t m = modrm_length(code + i, n - i);
-        if (!m) return 0;
+        if (!m) return {};
+        at = i;
         i += m;
     }
-    return i + imm <= n ? i + imm : 0;
+    return i + imm <= n ? Decoded{i + imm, at, jump} : Decoded{};
+}
+}  // namespace
+
+size_t instruction_length(const uint8_t* code, size_t n) { return decode(code, n).length; }
+
+const char* prologue_reason(const uint8_t* prologue, size_t len, uintptr_t lo, uintptr_t hi) {
+    constexpr size_t kMax = 128;  // KILN_HOOKS_PROLOGUE_MAX
+    if (!prologue || !len || len > kMax) return "brings its own first instructions, too many of them";
+    for (size_t i = 0; i + 8 <= len; ++i)
+        if (const uint64_t v = le64(prologue + i); v >= lo && v < hi)
+            return "brings its own first instructions, with an address in its own DLL";
+    static constexpr const char* kUnknown = "brings its own first instructions, not all of them known";
+    static constexpr const char* kLeaves = "brings its own first instructions, which reach out of their own bytes";
+    bool data[kMax] = {};  // the address behind a "jmp [rip+x]": not an instruction
+    for (size_t i = 0; i < len;) {
+        if (data[i]) {
+            ++i;
+            continue;
+        }
+        const uint8_t* p = prologue + i;
+        const Decoded d = decode(p, len - i);
+        if (!d.length) return kUnknown;
+        const auto inside = [&](int64_t to, size_t bytes) { return to >= 0 && static_cast<uint64_t>(to) + bytes <= len; };
+        const auto end = static_cast<int64_t>(i + d.length);
+        if (d.jump && !inside(end + (d.jump == 1 ? static_cast<int8_t>(p[d.length - 1]) : le32(p + d.length - 4)), 1))
+            return kLeaves;
+        if (d.modrm && (p[d.modrm] & 0xC7) == 0x05) {  // relative to the code
+            const int64_t to = end + le32(p + d.modrm + 1);
+            const bool jumps = d.modrm == 1 && p[0] == 0xFF && p[1] == 0x25;
+            if (!inside(to, jumps ? 8 : 1)) return kLeaves;
+            if (jumps)
+                for (size_t k = 0; k < 8; ++k) data[to + static_cast<int64_t>(k)] = true;
+        }
+        i += d.length;
+    }
+    return nullptr;
 }
 
 bool same_code(const uint8_t* original, uintptr_t address, size_t len, const uint8_t* prologue, size_t prologue_len) {

@@ -606,6 +606,28 @@ static void place_test() {
     CHECK(place::whole_reason(t, 0x2999) != nullptr);  // not listed
 }
 
+void prologue_reason_test() {
+    const uintptr_t lo = 0x7ff600000000, hi = lo + 0x100000;  // the mod's DLL
+    auto why = [&](const Code& code) {
+        const char* w = prologue_reason(code.data(), code.size(), lo, hi);
+        return std::string(w ? w : "");
+    };
+    auto says = [&](const Code& code, const char* what) { return why(code).find(what) != std::string::npos; };
+    const Code jump{0xFF, 0x25, 0, 0, 0, 0};  // jmp [rip+0], the address behind it
+    CHECK(why({0x53, 0x48, 0x8B, 0xD9, 0x48, 0x89, 0xD6}).empty());
+    CHECK(why(Code{0x53} + jump + le(0x140001234)).empty());
+    CHECK(says(Code{0x48, 0xB8} + le(lo + 16), "its own DLL"));
+    CHECK(says(jump + le(hi - 1), "its own DLL"));
+    CHECK(why({0x75, 1, 0x90, 0x90}).empty());                                   // a short jump inside the bytes
+    CHECK(says(Code{0x75, 14} + jump + le(0x140001234), "reach out"));           // to just past them
+    CHECK(says({0xEB, 0xF0}, "reach out"));                                      // and before them
+    CHECK(says({0x48, 0x8B, 0x05, 0x00, 0x01, 0, 0}, "reach out"));              // a read beside them
+    CHECK(says({0xE8, 0x00, 0x10, 0, 0}, "reach out"));                          // a relative call
+    CHECK(says({0x0F, 0x84, 0x00, 0x10, 0, 0}, "reach out"));                    // a near conditional jump
+    CHECK(says({0x53, 0x0F, 0x05}, "not all of them known"));
+    CHECK(says(Code(129, 0x90), "too many"));                                    // longer than Kiln takes
+}
+
 int main() {
     g_gf.header.size = sizeof g_gf;
     g_gf.count = &gf_count;
@@ -619,6 +641,7 @@ int main() {
     place_test();
     call_names_test();
     place_call_test();
+    prologue_reason_test();
     std::printf("hooks_test: %d of %d checks passed\n", g_checks - g_failed, g_checks);
     return g_failed ? 1 : 0;
 }

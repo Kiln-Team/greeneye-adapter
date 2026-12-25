@@ -18,7 +18,7 @@ namespace record = kgreeneye::record;
 // The game: functions with unwind data, a call site for each, and a stub that only jumps on. game K gives
 // ((7a + b + K) ^ 0x5A5A) + K; their first 16 bytes move without fixing up.
 namespace {
-std::atomic<int> g_real[48];
+std::atomic<int> g_real[64];
 }
 extern "C" uint64_t game_body(uint64_t a, uint64_t b, uint64_t k) {
     ++g_real[k];
@@ -89,6 +89,15 @@ game\k:
     GAME 32
     GAME 38
     GAME 39
+    GAME 46
+    GAME 47
+    GAME 48
+    GAME 49
+    GAME 50
+    GAME 51
+    GAME 52
+    GAME 53
+    GAME 54
     .p2align 4
     .globl game_leaf
     .def game_leaf
@@ -158,6 +167,7 @@ game_ui_loop:
 DECL(1) DECL(2) DECL(3) DECL(4) DECL(5) DECL(6) DECL(7) DECL(8) DECL(9) DECL(10) DECL(11) DECL(12) DECL(13) DECL(14)
 DECL(15) DECL(16) DECL(17) DECL(18) DECL(19) DECL(20) DECL(21) DECL(22) DECL(23) DECL(24) DECL(25) DECL(26)
 DECL(27) DECL(28) DECL(29) DECL(31) DECL(32) DECL(38) DECL(39)
+DECL(46) DECL(47) DECL(48) DECL(49) DECL(50) DECL(51) DECL(52) DECL(53) DECL(54)
 extern "C" uint64_t game_leaf(uint64_t, uint64_t);  // no unwind data
 extern "C" void game_stub();
 extern "C" void game_ui_loop(void*);
@@ -177,6 +187,7 @@ SITE(31, 31)
     }
 SITE(32, 32) CALLER(33) CALLER(34) CALLER(35) CALLER(36) CALLER(37) SITE(38, 38) SITE(39, 39) CALLER(40) CALLER(41) CALLER(42)
 CALLER(43) CALLER(44) CALLER(45)
+SITE(46, 46) SITE(47, 47) SITE(48, 48) SITE(49, 49) SITE(50, 50) SITE(51, 51) SITE(52, 52) SITE(53, 53) SITE(54, 54)
 __declspec(noinline) uint64_t site_stub(uint64_t a, uint64_t b) {
     return reinterpret_cast<uint64_t (*)(uint64_t, uint64_t)>(&game_stub)(a, b) + 1;
 }
@@ -188,7 +199,7 @@ const Fn g_sites[] = {nullptr, &site1, &site2, &site3, &site4, &site5, &site6, &
                       &site12, &site13, &site14, &site15, &site16, &site17, &site18, &site19, &site20, &site21, &site22,
                       &site23, &site24, &site25, &site26, &site27, &site28, &site29, &site30, &site31, &site32, &site33,
                       &site34, &site35, &site36, &site37, &site38, &site39, &site40, &site41, &site42, &site43, &site44,
-                      &site45};
+                      &site45, &site46, &site47, &site48, &site49, &site50, &site51, &site52, &site53, &site54};
 uint64_t want(int k, uint64_t a = 2, uint64_t b = 3) { return ((a * 7 + b + k) ^ 0x5A5Aull) + k; }
 
 // The call in site function `site` and where it goes, read from the code at run time.
@@ -250,22 +261,26 @@ void relink(Chain& c) {
         point(c.links[i].cont, i + 1 < c.links.size() ? c.links[i + 1].fn : static_cast<void*>(c.trampoline));
     point(c.entry, c.links.empty() ? static_cast<void*>(c.trampoline) : c.links[0].fn);
 }
-KilnResult install(uintptr_t target, int priority, const std::string& label, void* fn, void** original, KilnHandle* out) {
+// `brought` (raw_detour_ex) is run in place of the first `replaced` bytes, when this hook is the first on the target.
+KilnResult install(uintptr_t target, int priority, const std::string& label, void* fn, void** original, KilnHandle* out,
+                   const uint8_t* brought = nullptr, size_t brought_len = 0, size_t replaced = 0) {
     auto it = chains().find(target);
     if (it == chains().end()) {
         auto* p = reinterpret_cast<uint8_t*>(target);
-        size_t len = 0;
-        while (len < 14) {
+        size_t len = replaced;
+        while (!brought && len < 14) {
             const size_t n = kgreeneye::instruction_length(p + len, 16);
             if (!n || p[len] == 0xE8 || p[len] == 0xE9 || (p[len] & 0xF0) == 0x70) return KILN_ERR_UNAVAILABLE;  // entry check
             len += n;
         }
-        auto* t = static_cast<uint8_t*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-        std::memcpy(t, p, len);
+        if (len < 14) return KILN_ERR_UNAVAILABLE;
+        const size_t copied = brought ? brought_len : len;
+        auto* t = static_cast<uint8_t*>(VirtualAlloc(nullptr, 256, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        std::memcpy(t, brought ? brought : p, copied);
         const uint8_t back[] = {0xFF, 0x25, 0, 0, 0, 0};
-        std::memcpy(t + len, back, 6);
+        std::memcpy(t + copied, back, 6);
         const uintptr_t to = target + len;
-        std::memcpy(t + len + 6, &to, 8);
+        std::memcpy(t + copied + 6, &to, 8);
         Chain c{jump_cell(t), t, {}};
         std::vector<uint8_t> jmp(len, 0x90);
         std::memcpy(jmp.data(), back, 6);
@@ -321,6 +336,32 @@ KilnResult KILN_CALL t_raw_detour(KilnOwner owner, uintptr_t target, const KilnH
     if (owner == kDeadOwner) return g_refused_entry = fn, KILN_ERR_REVOKED;
     if (!fn || !hookable_address(target)) return KILN_ERR_INVALID_ARGUMENT;
     return install(target, order->priority, std::string(order->label.ptr, order->label.len), fn, original, out);
+}
+int g_ex_calls = 0, g_ex_busy = 0;   // the tries; how many of the next ones find a thread in the bytes
+const char* g_ex_refuse = nullptr;  // why the bytes are refused
+std::string g_refusal;
+KilnResult KILN_CALL t_raw_detour_ex(KilnOwner owner, uintptr_t target, const KilnHookOrder* order, void* fn, void** original,
+                                     const void* prologue, size_t prologue_len, size_t replaced, KilnHandle* out) {
+    ++g_ex_calls;
+    g_refusal.clear();
+    if (owner == kDeadOwner) return g_refused_entry = fn, KILN_ERR_REVOKED;
+    if (g_ex_busy > 0) {
+        --g_ex_busy;
+        g_refusal = "a thread stands in the replaced bytes";
+        return static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED);
+    }
+    if (g_ex_refuse) return g_refusal = g_ex_refuse, static_cast<KilnResult>(KILN_HOOKS_ERR_PROLOGUE);
+    if (!fn || !hookable_address(target) || !prologue || !prologue_len || prologue_len > KILN_HOOKS_PROLOGUE_MAX ||
+        replaced < 5 || replaced > KILN_HOOKS_PROLOGUE_REPLACED_MAX)
+        return KILN_ERR_INVALID_ARGUMENT;
+    return install(target, order->priority, std::string(order->label.ptr, order->label.len), fn, original, out,
+                   static_cast<const uint8_t*>(prologue), prologue_len, replaced);
+}
+KilnResult KILN_CALL t_last_refusal(char* buf, size_t cap, size_t* len) {
+    if (len) *len = g_refusal.size();
+    if (!buf || cap <= g_refusal.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(buf, g_refusal.c_str(), g_refusal.size() + 1);
+    return KILN_OK;
 }
 KilnResult KILN_CALL t_revoke(KilnHandle h) { return drop(h); }
 KilnResult KILN_CALL t_stats(KilnHooksStats* out) {
@@ -571,6 +612,20 @@ std::string run(uint64_t (*f)(uint64_t, uint64_t), uint64_t expect) {
 // The mod's starts are functions of their own: each scenario's are lambdas without captures.
 uint8_t* g_target;  // what the next start hooks or redirects
 uint8_t g_code[48];
+size_t g_size;  // the bytes of it the next start brings
+
+// The first 16 bytes of the function at `at` as a mod brings them, with `more` run before them.
+size_t bring(uint8_t* at, const std::vector<uint8_t>& more) {
+    std::memcpy(g_code, more.data(), more.size());
+    hot::OriginalCode(reinterpret_cast<uintptr_t>(at), g_code + more.size(), 16);
+    return g_size = more.size() + 16;
+}
+std::vector<uint8_t> loads_mine() {  // mov rax, the address of something of the mod's
+    std::vector<uint8_t> code{0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0};
+    const void* mine = g_code;
+    std::memcpy(code.data() + 2, &mine, 8);
+    return code;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 void listed_functions() {
@@ -681,14 +736,13 @@ void own_jump_in_front() {
     std::puts("== an own jump in front of Kiln's chain");
     static uint8_t* t;
     t = callee(31);
-    auto other_way = [](uint8_t* at) {  // the function's prologue, not provably the same: mov rbx, rcx encoded the other way round
-        hot::OriginalCode(reinterpret_cast<uintptr_t>(at), g_code, 16);
-        g_code[11] = 0x8B, g_code[12] = 0xD9;
-    };
+    // The function's prologue, not provably the same and nothing Kiln could run for the mod: it reads an address in the
+    // mod's own DLL (here the exe) first.
+    auto other_way = [](uint8_t* at) { bring(at, loads_mine()); };
     other_way(t);
     gh::Mod one("front1"), two("front2"), three("front3");
     check(one.start([](const GreeneyeHost* h) { return D<1>::hook(h, t); }) &&
-              two.start([](const GreeneyeHost* h) { return D<2>::hook(h, t, g_code, 16); }) &&
+              two.start([](const GreeneyeHost* h) { return D<2>::hook(h, t, g_code, 26); }) &&
               three.start([](const GreeneyeHost* h) { return D<3>::hook(h, t); }),
           "a link, an own jump over it, and one more hook");
     check(run(g_sites[31], want(31) + 3001) == "dcb", "newest first", g_trace);
@@ -699,7 +753,7 @@ void own_jump_in_front() {
     call = site_call(24), whole = callee(24);  // Kiln hooks it since the declined start
     other_way(whole);
     gh::Mod start("start"), redirect("redirect");
-    check(start.start([](const GreeneyeHost* h) { return D<4>::hook(h, whole, g_code, 16); }) &&
+    check(start.start([](const GreeneyeHost* h) { return D<4>::hook(h, whole, g_code, 26); }) &&
               redirect.start([](const GreeneyeHost* h) { return D<5>::redirect(h, call); }),
           "an own jump at a function's start, then a redirect of its only call");
     check(run(g_sites[24], want(24) + 2001) == "fe", "the redirect runs first, as the call does", g_trace);
@@ -730,11 +784,11 @@ void three_on_one() {
               two.start([](const GreeneyeHost* h) { return D<12>::hook(h, g_target); }) &&
               three.start([](const GreeneyeHost* h) { return D<13>::hook(h, g_target); }),
           "three mods hook one function");
-    check(row("t1", Route::OwnJump, g_target, g_target, "brings its own") && row("t2", Route::Wrap, g_target, g_target) &&
+    check(row("t1", Route::Link, g_target, g_target, "brings its own") && row("t2", Route::Wrap, g_target, g_target) &&
               row("t3", Route::Link, g_target, g_target, "wrap"),
-          "an own jump, a wrapper and a raw link", rows("t1") + rows("t2") + rows("t3"));
-    check(labels(g_target) == "greeneye:t3 ui.drawWorld,wrap:greeneye:t2 ui.drawWorld", "wrapper and link in one chain",
-          labels(g_target));
+          "a link with its own bytes, a wrapper and a raw link", rows("t1") + rows("t2") + rows("t3"));
+    check(labels(g_target) == "greeneye:t3 ui.drawWorld,wrap:greeneye:t2 ui.drawWorld,greeneye:t1 ui.drawWorld",
+          "all three in one chain", labels(g_target));
     check(run(g_sites[5], want(5) + 3001) == "nml", "newest first over all three", g_trace);
 }
 
@@ -985,6 +1039,81 @@ void prologues() {
     check(row("copy", Route::Link, u, u, "lists no"), "a link", rows("copy"));
 }
 
+// Kiln runs a mod's own first instructions behind its chain (raw_detour_ex) when they can run from anywhere.
+void brought() {
+    std::puts("== first instructions of its own that Kiln runs");
+    static uint8_t* t;
+    const std::vector<uint8_t> more{0x48, 0x83, 0xC2, 0x64};  // add rdx, 100: the function sees b + 100
+
+    t = callee(46), bring(t, more), g_ex_calls = 0;
+    gh::Mod listed_one("brought");
+    check(listed_one.start([](const GreeneyeHost* h) { return D<30>::hook(h, t, g_code, g_size); }),
+          "a mod that changes what a listed function sees");
+    check(labels(t) == "greeneye:brought ui.brought" && g_ex_calls == 1, "a link with its bytes, not a wrapper", labels(t));
+    check(run(g_sites[46], want(46, 2, 103) + 1001) == "e", "its bytes run behind it", g_trace);
+    check(row("brought", Route::Link, t, t, "which a wrapper does not take"), "recorded with the reason", rows("brought"));
+
+    t = callee(47), bring(t, more);
+    gh::Mod first("brings"), second("brings-too");
+    check(first.start([](const GreeneyeHost* h) { return D<31>::hook(h, t, g_code, g_size); }), "an unlisted function");
+    check(row("brings", Route::Link, t, t, "lists no") && run(g_sites[47], want(47, 2, 103) + 1001) == "f", "a link",
+          rows("brings"));
+    bring(t, {0x48, 0x83, 0xC2, 0x07});
+    check(second.start([](const GreeneyeHost* h) { return D<32>::hook(h, t, g_code, g_size); }), "a second mod brings others");
+    check(row("brings-too", Route::Link, t, t, "a hook of Kiln is on this function already") &&
+              run(g_sites[47], want(47, 2, 103) + 2001) == "gf",
+          "it joins the chain, newest first, and the first hook's bytes are the ones run", rows("brings-too") + g_trace);
+
+    t = callee(48), bring(t, more), g_ex_calls = 0;
+    g_ex_refuse = "the bytes at the target are not the game's";
+    gh::Mod refused("refused-bytes");
+    check(refused.start([](const GreeneyeHost* h) { return D<33>::hook(h, t, g_code, g_size); }), "bytes Kiln refuses");
+    g_ex_refuse = nullptr;
+    check(row("refused-bytes", Route::OwnJump, t, t, "kiln.hooks refused them: the bytes at the target are not the game's") &&
+              g_ex_calls == 1,
+          "Greeneye's own jump, with Kiln's reason", rows("refused-bytes"));
+    check(run(g_sites[48], want(48, 2, 103) + 1001) == "h", "the mod's bytes run there too", g_trace);
+
+    t = callee(49), bring(t, more), g_ex_calls = 0, g_ex_busy = 2;
+    gh::Mod busy("busy");
+    check(busy.start([](const GreeneyeHost* h) { return D<34>::hook(h, t, g_code, g_size); }), "a thread in the bytes, twice");
+    check(row("busy", Route::Link, t, t, "lists no") && g_ex_calls == 3, "taken on the third try",
+          rows("busy") + " " + std::to_string(g_ex_calls));
+
+    t = callee(50), bring(t, more), g_ex_calls = 0, g_ex_busy = 100;
+    gh::Mod stuck("stuck");
+    check(stuck.start([](const GreeneyeHost* h) { return D<35>::hook(h, t, g_code, g_size); }), "a thread that stays");
+    g_ex_busy = 0;
+    check(row("stuck", Route::OwnJump, t, t, "refused them: a thread stands") && g_ex_calls == 5, "own jump after five tries",
+          rows("stuck") + " " + std::to_string(g_ex_calls));
+
+    t = callee(51), bring(t, loads_mine()), g_ex_calls = 0;
+    gh::Mod mine("own-address");
+    check(mine.start([](const GreeneyeHost* h) { return D<36>::hook(h, t, g_code, g_size); }), "an address of the mod's own");
+    check(row("own-address", Route::OwnJump, t, t, "an address in its own DLL") && !g_ex_calls, "not handed to Kiln",
+          rows("own-address"));
+
+    t = callee(52), bring(t, {0x48, 0x8B, 0x05, 0x00, 0x01, 0x00, 0x00}), g_ex_calls = 0;  // mov rax, [rip+0x100]
+    gh::Mod leaves("leaves");
+    check(leaves.start([](const GreeneyeHost* h) { return D<37>::hook(h, t, g_code, g_size); }), "a read beside its bytes");
+    check(row("leaves", Route::OwnJump, t, t, "reach out of their own bytes") && !g_ex_calls, "not handed to Kiln",
+          rows("leaves"));
+
+    t = callee(53), bring(t, more), g_ex_calls = 0;
+    g_hooks.header.size = offsetof(KilnHooksApi, raw_detour_ex);
+    gh::Mod old("old-kiln");
+    check(old.start([](const GreeneyeHost* h) { return D<38>::hook(h, t, g_code, g_size); }), "a Kiln without raw_detour_ex");
+    g_hooks.header.size = sizeof g_hooks;
+    check(row("old-kiln", Route::OwnJump, t, t, "this Kiln does not take them") && !g_ex_calls, "today's own jump",
+          rows("old-kiln"));
+
+    t = callee(54), bring(t, more);
+    g_owners["brought-dead"] = kDeadOwner;
+    gh::Mod dead("brought-dead");
+    check(!dead.start([](const GreeneyeHost* h) { return D<39>::hook(h, t, g_code, g_size); }), "a revoked owner");
+    check(row("brought-dead", Route::Refused, t, t, "revoked"), "recorded as refused", rows("brought-dead"));
+}
+
 void ui_loop() {
     std::puts("== the adapter's own safe point");
     hot::InstallSafePoint();
@@ -1116,6 +1245,8 @@ int main() {
     g_gf.find_call = &gf_find_call;
     g_hooks.header = {sizeof(KilnHooksApi), KILN_HOOKS_VERSION};
     g_hooks.raw_detour = &t_raw_detour;
+    g_hooks.raw_detour_ex = &t_raw_detour_ex;
+    g_hooks.last_refusal = &t_last_refusal;
     g_hooks.revoke = &t_revoke;
     g_hooks.stats = &t_stats;
     g_hooks.code_state = &t_code_state;
@@ -1142,7 +1273,8 @@ int main() {
                 {"ui.starting", reinterpret_cast<uintptr_t>(callee(27)), kHookable},
                 {"ui.named32", reinterpret_cast<uintptr_t>(callee(32)), kHookable},
                 {"render.passRecord", reinterpret_cast<uintptr_t>(callee(38)), kHookable},
-                {"players.travelRefusal", reinterpret_cast<uintptr_t>(callee(39)), kHookable}};
+                {"players.travelRefusal", reinterpret_cast<uintptr_t>(callee(39)), kHookable},
+                {"ui.brought", reinterpret_cast<uintptr_t>(callee(46)), kHookable}};
     names::table().read(&g_gf);
     // the calls Kiln names: "ui.caller<N>#call" at site N's, but for the audit's register reader
     for (int n : {32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45}) {
@@ -1179,6 +1311,7 @@ int main() {
     own_jump_in_front();
     leaf();
     prologues();
+    brought();
     ui_loop();
     while_starting();
     writing();

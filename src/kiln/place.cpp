@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "kiln/place.h"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <thread>
 
 #include "services/kiln_gate_functions.h"
 
@@ -129,6 +131,44 @@ KilnResult Placer::place_call(KilnOwner owner, const std::string& mod_id, const 
     return rc;
 }
 
+// The tries for a write Kiln could not check (a thread stood in the bytes, or one could not be read).
+constexpr int kTries = 5;
+
+KilnResult Placer::place_brought(KilnOwner owner, const Spot& spot, const KilnHookOrder& order, bool listed, void* fn,
+                                 void** original, Chained* out) {
+    const KilnHooksApi* h = kiln_.hooks;
+    if (h->header.size < offsetof(KilnHooksApi, last_refusal) + sizeof(h->last_refusal) || !h->raw_detour_ex || !h->last_refusal)
+        return out->why = "brings its own first instructions, and this Kiln does not take them", KILN_ERR_UNAVAILABLE;
+    // A function Kiln already hooks keeps its own instructions, and so does one that has any jump on it under Greeneye's own
+    // hooks: the call goes on through the hook that is there.
+    uint32_t state = 0;
+    uint64_t generation = 0;
+    const bool hooked = h->header.size >= offsetof(KilnHooksApi, code_state) + sizeof(h->code_state) && h->code_state &&
+                        h->code_state(spot.target, spot.replaced, &state, &generation) == KILN_OK && state == KILN_CODE_MANAGED;
+    KilnResult rc = KILN_OK;
+    for (int i = 0; i < kTries; ++i) {
+        rc = h->raw_detour_ex(owner, spot.target, &order, fn, original, spot.prologue.data(), spot.prologue.size(), spot.replaced,
+                              &out->handle);
+        if (static_cast<int>(rc) != KILN_HOOKS_ERR_UNCHECKED || i + 1 == kTries) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1 << i));
+    }
+    if (rc == KILN_OK) {
+        out->route = record::Route::Link;
+        out->why = hooked   ? "a hook of Kiln is on this function already, so the mod's own first instructions are not run"
+                   : listed ? "brings its own first instructions, which a wrapper does not take"
+                            : "Kiln lists no function here";
+        return rc;
+    }
+    if (rc == KILN_ERR_REVOKED) return out->why = kRevoked, rc;
+    char said[256] = {};
+    size_t length = 0;
+    out->why = "brings its own first instructions, and kiln.hooks refused them";
+    const KilnResult told = h->last_refusal(said, sizeof said, &length);
+    if ((told == KILN_OK || told == KILN_ERR_BUFFER_TOO_SMALL) && said[0])
+        out->why += ": " + std::string(said, strnlen(said, sizeof said));
+    return rc;
+}
+
 KilnResult Placer::place(KilnOwner owner, const std::string& mod_id, const Spot& spot, void* fn, void** original, Chained* out) {
     *out = Chained{};
     if (spot.site) return place_call(owner, mod_id, spot, fn, original, out);
@@ -148,6 +188,7 @@ KilnResult Placer::place(KilnOwner owner, const std::string& mod_id, const Spot&
 
     const char* why = "";
     if (!chain_room(h, spot.target, &why)) return out->why = why, KILN_ERR_UNAVAILABLE;
+    if (!spot.prologue.empty()) return place_brought(owner, spot, order, f != nullptr, fn, original, out);
     if (!spot.module) {
         why = no_wrap(f, kiln_.wrap);
         if (!why) {
