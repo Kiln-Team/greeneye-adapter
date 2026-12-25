@@ -590,8 +590,9 @@ template <int K>
 struct D {
     static inline void* token = nullptr;
     static inline Fn orig = nullptr;
-    static inline int calls = 0;
+    static inline int calls = 0, entered = 0;  // entered: also after its generation was replaced
     static uint64_t fn(uint64_t a, uint64_t b) {
+        ++entered;
         const bool active = hot::Enter(token);
         struct Leave { ~Leave() { hot::Leave(); } } leave;
         if (!active) return orig(a, b);
@@ -954,7 +955,9 @@ void named_calls() {
     check(call_labels(call[40]) == links && run(g_sites[40], want(32) + 1001) == "s", "the kept call keeps its wrapper",
           call_labels(call[40]) + g_trace);
     check(run(g_sites[41], want(32) + 1001) == "t", "the added one runs", g_trace);
-    check(run(g_sites[42], want(32) + 1) == "", "the dropped one passes straight through", g_trace);
+    const int before_drop = D<17>::entered;
+    check(run(g_sites[42], want(32) + 1) == "" && D<17>::entered == before_drop,
+          "the dropped one passes straight through, not through generation 1", g_trace);
 
     static uint8_t before[5];
     std::memcpy(before, call[43], 5);
@@ -984,7 +987,9 @@ void reload() {
     check(r.reload([](const GreeneyeHost* h) { return D<22>::hook(h, kept) && D<23>::hook(h, added); }), "generation 2");
     check(labels(kept) == links, "the kept place keeps its link", labels(kept));
     check(run(g_sites[18], want(18) + 1001) == "w" && run(g_sites[19], want(19) + 1001) == "x", "generation 2 runs", g_trace);
-    check(run(g_sites[21], want(21) + 1) == "", "the dropped call passes straight through", g_trace);
+    const int before_drop = D<21>::entered;
+    check(run(g_sites[21], want(21) + 1) == "" && D<21>::entered == before_drop,
+          "the dropped call passes straight through, not through generation 1", g_trace);
     size_t second = 0, dropped_rows = 0;
     for (const auto& p : places("r")) {
         second += p.generation == 2;
