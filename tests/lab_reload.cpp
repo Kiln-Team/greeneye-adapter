@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // For the server lab: a native mod that Kiln itself reloads ("reload": true) while Greeneye's mods run. It stands on two
-// places they stand on too: world.groundQuery (Town Portals, Embervale Teleport) and the gravity system's one call of
+// places they stand on too: world.observerList (Town Portals; the game runs it every step) and the gravity system's one call of
 // players.terminalFallSpeed (Air Time). It changes nothing in the game; it counts, per generation, and says the counts once
 // a second. A file "fail" in its folder: the start fails after everything is registered. "decline": it refuses to go.
 #include <atomic>
@@ -19,23 +19,23 @@ namespace gf = kiln::gate::functions;
 using FallCall = gf::players::gravity::call_terminalSpeed;
 
 struct Counts {
-    std::atomic<unsigned> steps[64], ground[64], fall[64];
+    std::atomic<unsigned> steps[64], list[64], fall[64];
 };
 const KilnNativeContext* g_ctx = nullptr;
 Counts* g_counts = nullptr;
 unsigned g_slot = 0;
 std::filesystem::path g_folder;
-void* (*g_ground)(void*, void*, const void*) = nullptr;
+void* (*g_list)(void*, void*, uint8_t) = nullptr;
 float (*g_fall)(void*) = nullptr;
 
 void say(const char* text) { g_ctx->api->log(g_ctx->owner, KILN_LOG_INFO, KilnStr{text, std::strlen(text)}); }
 
-void* OnGround(void* out, void* material, const void* descriptors) {
+void* OnList(void* block, void* storage, uint8_t simd) {
     {
         const kiln::NativeLease lease(g_ctx);
-        if (lease) g_counts->ground[g_slot].fetch_add(1, std::memory_order_relaxed);
+        if (lease) g_counts->list[g_slot].fetch_add(1, std::memory_order_relaxed);
     }
-    return g_ground(out, material, descriptors);
+    return g_list(block, storage, simd);
 }
 float OnFall(void* actor) {
     {
@@ -50,8 +50,8 @@ void KILN_CALL OnStep(const KilnTickInfo*, void*) {
     const unsigned n = g_counts->steps[g_slot].fetch_add(1, std::memory_order_relaxed) + 1;
     if (n % 24) return;
     char line[128];
-    std::snprintf(line, sizeof line, "lab-reload gen %u: steps %u ground %u fall %u", g_ctx->generation, n,
-                  g_counts->ground[g_slot].load(), g_counts->fall[g_slot].load());
+    std::snprintf(line, sizeof line, "lab-reload gen %u: steps %u list %u fall %u", g_ctx->generation, n,
+                  g_counts->list[g_slot].load(), g_counts->fall[g_slot].load());
     say(line);
 }
 bool asked(const char* what) {
@@ -71,9 +71,9 @@ extern "C" __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNative
     g_counts = static_cast<Counts*>(kept);  // zeroed by Kiln at the first start, then the same block for every generation
     const KilnGateFunctionsApi* table = gf::bind_from(ctx->api);
     if (!table) return KILN_NATIVE_INIT_UNSUPPORTED;
-    KilnHandle ground = 0, fall = 0, step = 0;
-    const KilnResult a = table->wrap(ctx->owner, gf::world::groundQuery::kStableId, nullptr, reinterpret_cast<void*>(&OnGround),
-                                     reinterpret_cast<void**>(&g_ground), &ground);
+    KilnHandle list = 0, fall = 0, step = 0;
+    const KilnResult a = table->wrap(ctx->owner, gf::world::observerList::kStableId, nullptr, reinterpret_cast<void*>(&OnList),
+                                     reinterpret_cast<void**>(&g_list), &list);
     const KilnResult b = FallCall::wrap(ctx->owner, nullptr, reinterpret_cast<void*>(&OnFall), reinterpret_cast<void**>(&g_fall), &fall);
     const KilnResult c = ctx->api->subscribe_tick(ctx->owner, KILN_TICK_PRE, &OnStep, nullptr, &step);
     char line[128];
