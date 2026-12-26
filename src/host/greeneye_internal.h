@@ -126,4 +126,7 @@ void SetChain(const ChainFns* fns);
 uint8_t* FindForTest(const char* pattern);
 void ReadForTest(const void* p, void* out, size_t n);
 
+// Lock-free lookup of the mod id whose loaded generation DLL (active or retired) covers `at`, else null.
+const char* ModOfAddress(uintptr_t at) noexcept;
+
 }  // namespace hot

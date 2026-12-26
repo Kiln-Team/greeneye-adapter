@@ -1025,6 +1025,33 @@ void Status(Mod& mod, const std::string& text)
     }
 }
 
+// Loaded generations' DLL address ranges (never unloaded). Written under g_pendingLock, read lock-free by ModOfAddress.
+struct ModRange {
+    uintptr_t lo = 0;
+    uintptr_t hi = 0;
+    const char* id = nullptr;
+};
+constexpr size_t kMaxModRanges = 4096;
+ModRange g_modRanges[kMaxModRanges]{};
+std::atomic<size_t> g_modRangeCount{0};
+
+void RecordModRange(HMODULE module, const char* id)
+{
+    const auto base = reinterpret_cast<uintptr_t>(module);
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS nt{};
+    if (!base || !id || !*id || !Copy(&dos, reinterpret_cast<const void*>(base), sizeof dos) ||
+        dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew < static_cast<LONG>(sizeof dos) ||
+        !Copy(&nt, reinterpret_cast<const void*>(base + static_cast<uint32_t>(dos.e_lfanew)), sizeof nt) ||
+        nt.Signature != IMAGE_NT_SIGNATURE || !nt.OptionalHeader.SizeOfImage ||
+        nt.OptionalHeader.SizeOfImage > (std::numeric_limits<uintptr_t>::max)() - base)
+        return;
+    const size_t n = g_modRangeCount.load(std::memory_order_relaxed);
+    if (n >= kMaxModRanges) return;
+    g_modRanges[n] = {base, base + nt.OptionalHeader.SizeOfImage, id};
+    g_modRangeCount.store(n + 1, std::memory_order_release);
+}
+
 // Loads a new generation of mod (a shadow copy when hot reload is on). Outside the gate.
 Generation* Load(Mod& mod, std::string& why)
 {
@@ -1096,6 +1123,7 @@ Generation* Load(Mod& mod, std::string& why)
     h.loader = name.c_str();
     Generation* raw = g.get();
     EnterCriticalSection(&g_pendingLock);
+    RecordModRange(module, mod.info.id.c_str());
     mod.generations.push_back(std::move(g)); // retained even if it never starts
     LeaveCriticalSection(&g_pendingLock);
     g_tokens.add(raw, mod.info.id); // kiln_greeneye_bridge knows the token from now on (its own lock, taken alone)
@@ -1981,6 +2009,16 @@ bool ModOfToken(const void* token, std::string* mod_id) { return g_tokens.find(t
 KilnResult OwnerOfToken(const void* token, KilnOwner* out, KilnOwner (*make)(const std::string& mod_id))
 {
     return g_tokens.owner(token, out, make);
+}
+
+const char* ModOfAddress(uintptr_t at) noexcept
+{
+    if (!at) return nullptr;
+    const size_t n = g_modRangeCount.load(std::memory_order_acquire);
+    for (size_t i = 0; i < n; ++i)
+        if (at >= g_modRanges[i].lo && at < g_modRanges[i].hi)
+            return g_modRanges[i].id;
+    return nullptr;
 }
 
 } // namespace hot
