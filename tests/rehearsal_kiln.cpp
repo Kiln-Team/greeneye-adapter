@@ -7,6 +7,7 @@
 
 #include <greeneye/jumppatch.h>
 #include "kiln_native.h"
+#include "services/kiln_chat.h"
 
 #include <algorithm>
 #include <atomic>
@@ -707,7 +708,17 @@ KilnResult KILN_CALL h_symbol(KilnStr name, uintptr_t* out) {
     return KILN_OK;
 }
 
-KilnResult KILN_CALL h_constant(KilnStr, int64_t*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL h_constant(KilnStr name, int64_t* out) {
+    if (!g_state || !out || !name.ptr) return KILN_ERR_INVALID_ARGUMENT;
+    const auto key = std::string_view(name.ptr, name.len);
+    for (const auto& [k, v] : g_state->cfg.table.constants) {
+        if (k == key) {
+            *out = v;
+            return KILN_OK;
+        }
+    }
+    return KILN_ERR_NOT_FOUND;
+}
 KilnResult KILN_CALL h_scan(KilnStr, uintptr_t*, uint32_t, uint32_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL h_scan_hole(KilnStr, uintptr_t, KilnStr, int64_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL h_load_symbols(KilnOwner, KilnStr, KilnStr, KilnHooksSigSummary*) { return KILN_ERR_UNAVAILABLE; }
@@ -1318,6 +1329,28 @@ KilnResult KILN_CALL gf_resolve_address(uintptr_t addr, char* buf, size_t cap, s
     return copy_text(g_state->cfg.table.functions[it->second].id, buf, cap, out_len);
 }
 
+// The adapter only uses the direct (zero flags) form. No game address is ever invoked here.
+thread_local bool client_tick = false;
+KilnResult KILN_CALL gf_prepare_call(KilnOwner owner, uint32_t id, int32_t, uint32_t flags, uintptr_t* out) {
+    if (!g_state || !out) return KILN_ERR_INVALID_ARGUMENT;
+    *out = 0;
+    if (flags) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_state->mu);
+    if (!g_state->owner_alive_locked(owner)) return KILN_ERR_REVOKED;
+    auto it = g_state->func_by_id.find(id);
+    if (it == g_state->func_by_id.end()) return KILN_ERR_NOT_FOUND;
+    const auto& f = g_state->cfg.table.functions[it->second];
+    if (!(f.modes & KILN_GF_MODE_CALL)) return KILN_GF_ERR_MODE_DENIED;
+    if (!(f.side & KILN_GF_SIDE_CLIENT)) return KILN_GF_ERR_WRONG_SIDE;
+    if (f.thread != KILN_GF_THREAD_ANY && !(client_tick && f.thread == KILN_GF_THREAD_CLIENT_MAIN))
+        return KILN_ERR_WRONG_THREAD;
+    if (!f.rva || !g_state->feature_on_locked(f.capability) ||
+        (f.state != KILN_GF_STATE_RESOLVED && f.state != KILN_GF_STATE_HOOKED))
+        return KILN_ERR_UNAVAILABLE;
+    *out = g_state->cfg.image_base + f.rva;
+    return KILN_OK;
+}
+
 KilnResult KILN_CALL gf_wrap(KilnOwner owner, uint32_t stable_id, const KilnHookOrder* order, void* fn, void** original,
                              KilnHandle* out) {
     if (!g_state || !fn) return KILN_ERR_INVALID_ARGUMENT;
@@ -1566,7 +1599,7 @@ KilnResult KILN_CALL g_declare_in_place(KilnOwner owner, KilnStr ref) {
     if (!g_state->owner_alive_locked(owner)) return KILN_ERR_REVOKED;
     const std::string norm = normalize_in_place_ref(raw);
     KilnResult rc = KILN_OK;
-    if (!g_state->valid_in_place.empty() && g_state->valid_in_place.count(norm) == 0) {
+    if (g_state->valid_in_place.count(norm) == 0) {
         rc = KILN_ERR_NOT_FOUND;
     } else {
         auto& mine = g_state->owner_in_place[owner];
@@ -1730,7 +1763,6 @@ KilnResult KILN_CALL k_subscribe_log(KilnOwner, KilnLogLineFn, void*, KilnHandle
     return KILN_OK;
 }
 KilnResult KILN_CALL k_symbol(KilnStr name, uintptr_t* out) { return h_symbol(name, out); }
-KilnResult KILN_CALL k_constant(KilnStr, int64_t*) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL k_register_service(KilnOwner, KilnStr, const void*) { return KILN_ERR_UNAVAILABLE; }
 uintptr_t KILN_CALL k_server_world() { return 0; }
 uintptr_t KILN_CALL k_singleton(uintptr_t, KilnStr) { return 0; }
@@ -1826,6 +1858,7 @@ const void* KILN_CALL k_service(KilnStr name, uint32_t min_version) {
     gf.resolve_address = &gf_resolve_address;
     gf.state = &gf_state;
     gf.address = &gf_address;
+    gf.prepare_call = &gf_prepare_call;
     gf.wrap = &gf_wrap;
     gf.wrap_call = &gf_wrap_call;
     gf.find_call = &gf_find_call;
@@ -1851,7 +1884,20 @@ const void* KILN_CALL k_service(KilnStr name, uint32_t min_version) {
     ui.status = &ui_status;
     ui.mod_keys_blocked = &ui_mod_keys_blocked;
 
+    // At boot the hidden line service is present, but no player has joined a world.
+    static KilnChatApi chat{};
+    chat.header = {sizeof chat, KILN_CHAT_VERSION};
+    chat.hidden_status = [](KilnChatHiddenStatus* out) -> KilnResult {
+        if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+        *out = {};
+        out->size = sizeof *out;
+        out->client = out->server = KILN_CHAT_HIDDEN_NOT_IN_GAME;
+        return KILN_OK;
+    };
+    chat.hidden_send = [](KilnOwner, KilnStr, KilnStr) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+
     const std::string s = sv(name);
+    if (s == KILN_CHAT_SERVICE && min_version <= KILN_CHAT_VERSION) return &chat;
     if (s == KILN_HOOKS_SERVICE && min_version <= KILN_HOOKS_VERSION) return &hooks;
     if (s == KILN_GATE_FUNCTIONS_SERVICE && min_version <= KILN_GATE_FUNCTIONS_VERSION) return &gf;
     if (s == KILN_GATE_SERVICE && min_version <= KILN_GATE_VERSION) return &gate;
@@ -1878,7 +1924,7 @@ KilnApi make_kiln_api() {
     a.tick_info = &k_tick_info;
     a.subscribe_log = &k_subscribe_log;
     a.symbol = &k_symbol;
-    a.constant = &k_constant;
+    a.constant = &h_constant;
     a.service = &k_service;
     a.register_service = &k_register_service;
     a.server_world = &k_server_world;
@@ -2150,6 +2196,10 @@ bool load_table_json(const nlohmann::json& doc, Table& out, std::string& error) 
                 out.symbols.push_back({it.key(), it.value().get<uint32_t>()});
         }
     }
+    if (doc.contains("constants") && doc["constants"].is_object()) {
+        for (const auto& [key, value] : doc["constants"].items())
+            out.constants.emplace_back(key, value.get<int64_t>());
+    }
     if (doc.contains("features") && doc["features"].is_object()) {
         for (auto it = doc["features"].begin(); it != doc["features"].end(); ++it) {
             if (it.value().is_boolean()) out.features.push_back({it.key(), it.value().get<bool>()});
@@ -2253,9 +2303,11 @@ void StandInKiln::fire_client_pre_tick() {
     info.size = sizeof info;
     info.world_kind = KILN_WORLD_CLIENT;
     info.step = 1;
+    client_tick = true;
     for (const TickSub& t : subs) {
         if (t.fn) t.fn(&info, t.user);
     }
+    client_tick = false;
 }
 
 std::vector<CodeRecord> StandInKiln::code_records() const {

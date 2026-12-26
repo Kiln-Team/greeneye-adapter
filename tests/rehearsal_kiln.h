@@ -66,6 +66,7 @@ struct Table {
     uint64_t steam_build = 0;
     bool verified = true;
     std::vector<TableSymbol> symbols;
+    std::vector<std::pair<std::string, int64_t>> constants;
     std::vector<std::pair<std::string, bool>> features;
     std::vector<TableFunc> functions;
     std::vector<TableCall> calls;
