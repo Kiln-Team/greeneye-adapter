@@ -2,13 +2,21 @@
 // For the server lab: a native mod that Kiln itself reloads ("reload": true) while Greeneye's mods run. It stands on two
 // places they stand on too: world.observerList (Town Portals; the game runs it every step) and the gravity system's one call of
 // players.terminalFallSpeed (Air Time). It changes nothing in the game; it counts, per generation, and says the counts once
-// a second. A file "fail" in its folder: the start fails after everything is registered. "decline": it refuses to go.
+// a second. It also publishes a service of its own, which nobody asks for until "look". Files in its folder:
+//   fail     the start fails after everything is registered
+//   decline  it refuses to go
+//   quiet    the start doesn't publish the service again
+//   nest     two threads for 20 s: one holds a lease nearly all the time and takes a second one inside it whenever the
+//            other thread is refused, which is while Kiln closes the mod for a reload
+//   look     ask Kiln for the service, call it and say what it answers
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <new>
 #include <string>
+#include <thread>
 
 #include "game_functions/players.g.h"
 #include "game_functions/world.g.h"
@@ -20,6 +28,7 @@ using FallCall = gf::players::gravity::call_terminalSpeed;
 
 struct Counts {
     std::atomic<unsigned> steps[64], list[64], fall[64];
+    std::atomic<unsigned> held, closed, inner_yes, inner_no;  // nest: leases held, closings met inside one, second leases
 };
 const KilnNativeContext* g_ctx = nullptr;
 Counts* g_counts = nullptr;
@@ -27,6 +36,15 @@ unsigned g_slot = 0;
 std::filesystem::path g_folder;
 void* (*g_list)(void*, void*, uint8_t) = nullptr;
 float (*g_fall)(void*) = nullptr;
+
+// The service: a table per DLL copy, so its answer names the copy that is asked.
+constexpr const char* kService = "lab.reload.generation";
+struct Service {
+    KilnServiceHeader header;
+    uint32_t(KILN_CALL* generation)(void);
+};
+uint32_t KILN_CALL TellGeneration() { return g_ctx->generation; }
+Service g_service{};
 
 void say(const char* text) { g_ctx->api->log(g_ctx->owner, KILN_LOG_INFO, KilnStr{text, std::strlen(text)}); }
 
@@ -44,6 +62,66 @@ float OnFall(void* actor) {
     }
     return g_fall(actor);
 }
+bool asked(const char* what) {
+    std::error_code ec;
+    return std::filesystem::exists(g_folder / what, ec);
+}
+bool asked_once(const char* what) {
+    std::error_code ec;
+    return std::filesystem::remove(g_folder / what, ec);
+}
+
+void look() {
+    const auto* found = static_cast<const Service*>(g_ctx->api->service(KilnStr{kService, std::strlen(kService)}, 1));
+    char line[160];
+    if (found)
+        std::snprintf(line, sizeof line, "lab-reload look: the service has version %u and says generation %u; asked from generation %u",
+                      found->header.version, found->generation(), g_ctx->generation);
+    else
+        std::snprintf(line, sizeof line, "lab-reload look: no such service; asked from generation %u", g_ctx->generation);
+    say(line);
+}
+
+// Started by one generation and ended by it: a copy of the DLL stays loaded, so a late thread runs on valid code.
+void nest() {
+    using namespace std::chrono_literals;
+    static std::atomic<bool> refused;  // the other thread's newest answer
+    static std::atomic<bool> over;
+    over = false;
+    const auto end = std::chrono::steady_clock::now() + 20s;
+    std::thread([end] {
+        while (!over && std::chrono::steady_clock::now() < end) {
+            refused = !g_ctx->enter(g_ctx->token);
+            g_ctx->leave();
+            std::this_thread::yield();
+        }
+    }).detach();
+    std::thread([end] {
+        unsigned idle = 0;
+        while (idle < 500 && std::chrono::steady_clock::now() < end) {
+            if (g_ctx->enter(g_ctx->token)) {
+                idle = 0;
+                g_counts->held.fetch_add(1);
+                refused = false;
+                for (const auto until = std::chrono::steady_clock::now() + 8ms; std::chrono::steady_clock::now() < until;) {
+                    if (!refused) {
+                        std::this_thread::yield();
+                        continue;
+                    }
+                    g_counts->closed.fetch_add(1);
+                    (g_ctx->enter(g_ctx->token) ? g_counts->inner_yes : g_counts->inner_no).fetch_add(1);
+                    g_ctx->leave();
+                    break;
+                }
+            } else {
+                ++idle;
+            }
+            g_ctx->leave();
+            std::this_thread::sleep_for(1ms);
+        }
+        over = true;
+    }).detach();
+}
 void KILN_CALL OnStep(const KilnTickInfo*, void*) {
     const kiln::NativeLease lease(g_ctx);
     if (!lease) return;
@@ -53,10 +131,13 @@ void KILN_CALL OnStep(const KilnTickInfo*, void*) {
     std::snprintf(line, sizeof line, "lab-reload gen %u: steps %u list %u fall %u", g_ctx->generation, n,
                   g_counts->list[g_slot].load(), g_counts->fall[g_slot].load());
     say(line);
-}
-bool asked(const char* what) {
-    std::error_code ec;
-    return std::filesystem::exists(g_folder / what, ec);
+    if (const unsigned held = g_counts->held) {
+        std::snprintf(line, sizeof line, "lab-reload nest: held %u closed %u inner %u refused %u", held, g_counts->closed.load(),
+                      g_counts->inner_yes.load(), g_counts->inner_no.load());
+        say(line);
+    }
+    if (asked_once("nest")) nest();
+    if (asked_once("look")) look();
 }
 }  // namespace
 
@@ -76,10 +157,13 @@ extern "C" __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNative
                                      reinterpret_cast<void**>(&g_list), &list);
     const KilnResult b = FallCall::wrap(ctx->owner, nullptr, reinterpret_cast<void*>(&OnFall), reinterpret_cast<void**>(&g_fall), &fall);
     const KilnResult c = ctx->api->subscribe_tick(ctx->owner, KILN_TICK_PRE, &OnStep, nullptr, &step);
+    g_service = {{sizeof(Service), ctx->generation}, &TellGeneration};
+    const KilnResult d = asked("quiet") ? KILN_OK : ctx->api->register_service(ctx->owner, KilnStr{kService, std::strlen(kService)}, &g_service);
     char line[128];
-    std::snprintf(line, sizeof line, "lab-reload start %u: function %d call %d tick %d", ctx->generation, a, b, c);
+    std::snprintf(line, sizeof line, "lab-reload start %u: function %d call %d tick %d service %d", ctx->generation, a, b, c, d);
     say(line);
-    return asked("fail") || a != KILN_OK || b != KILN_OK || c != KILN_OK ? KILN_NATIVE_INIT_FAILED : KILN_NATIVE_INIT_OK;
+    const bool ok = a == KILN_OK && b == KILN_OK && c == KILN_OK && d == KILN_OK;
+    return ok && !asked("fail") ? KILN_NATIVE_INIT_OK : KILN_NATIVE_INIT_FAILED;
 }
 extern "C" __declspec(dllexport) int KILN_CALL kiln_mod_prepare(char* reason, size_t cap) {
     if (!asked("decline")) return 0;

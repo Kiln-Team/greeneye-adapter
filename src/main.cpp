@@ -567,7 +567,7 @@ extern "C" __declspec(dllexport) KilnResult KILN_CALL kiln_greeneye_bridge(const
 
 extern "C" __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ctx) {
     using namespace kgreeneye;
-    if (!ctx || ctx->size < KILN_NATIVE_CONTEXT_V1_SIZE || !ctx->api) return KILN_NATIVE_INIT_UNSUPPORTED;
+    if (!KILN_NATIVE_CONTEXT_HAS_V1(ctx)) return KILN_NATIVE_INIT_UNSUPPORTED;
     H.api = ctx->api;
     H.owner = ctx->owner;
     g_side = ctx->side;
