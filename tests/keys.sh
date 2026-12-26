@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Keyboard, mouse and window filtering under Wine with real hidden windows (keys_test.cpp). No game.
-#   tools/run exec <worktree> --need wine --need xwin --avoid pc -- bash tests/keys.sh
+#   tools/run exec <worktree> --need wine --need xwin -- bash tests/keys.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/..

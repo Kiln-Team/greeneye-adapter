@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Controller input capture tests under Wine (no game).
-#   /mnt/Dongus/kiln-wave/tools/run exec <worktree> --need wine --need xwin --avoid pc -- bash tests/pad.sh
+#   /mnt/Dongus/kiln-wave/tools/run exec <worktree> --need wine --need xwin -- bash tests/pad.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/..
