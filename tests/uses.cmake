@@ -15,6 +15,7 @@ target_include_directories(uses_test PRIVATE
     ${root}/src ${root}/src/host ${root}/sdk/include "${CMAKE_CURRENT_BINARY_DIR}/gen")
 target_compile_features(uses_test PRIVATE cxx_std_20)
 target_compile_definitions(uses_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+target_compile_definitions(uses_test PRIVATE GREENEYE_USES_TEST)
 target_compile_options(uses_test PRIVATE /EHsc /W3)
 set_target_properties(uses_test PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests" ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")

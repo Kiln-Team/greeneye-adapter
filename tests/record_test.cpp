@@ -523,27 +523,22 @@ static void reporting(const char* knowledge_dir) {
             {"id": "ui.dispatchCommand", "side": "client"},
             {"id": "queries.voxelRay", "side": "both"},
             {"id": "world.markWritten", "side": "server"}]},
-        {"id": "fallback", "features": [
-            {"what": "f", "side": "client", "functions": [
-                {"id": "ui.button", "how": "called"},
-                {"id": "ui.playStateUi", "how": "hooked"}]}]}])");
+        {"id": "none"}])");
     check(report::calls_of(call_knowledge, "caller", false) ==
               std::vector<std::string>{"queries.voxelRay", "ui.dispatchCommand"},
           "a mod's called functions on the client");
     check(report::calls_of(call_knowledge, "caller", true) ==
               std::vector<std::string>{"queries.voxelRay", "world.markWritten"},
           "and on the server");
-    check(report::calls_of(call_knowledge, "fallback", false) == std::vector<std::string>{"ui.button"} &&
-              report::calls_of(call_knowledge, "fallback", true).empty() &&
-              report::calls_of(call_knowledge, "unknown", false).empty(),
-          "fallback to features' called rows and unknown mod");
+    check(report::calls_of(call_knowledge, "none", false).empty() && report::calls_of(call_knowledge, "unknown", false).empty(),
+          "a mod that calls nothing and an unknown one");
 
     report::forget_used();
     const uint64_t rev0 = report::used_revision();
     report::note_used({"air-time", "queries.voxelRay", true, ""});
     const uint64_t rev1 = report::used_revision();
     report::note_used({"air-time", "queries.voxelRay", true, ""});  // identical: no revision bump
-    report::note_used({"air-time", "ui.button", false, "internal function (left out of Kiln's log to keep it readable)"});
+    report::note_used({"air-time", "ui.button", false, "internal function (left out of Kiln's log to keep it readable)", true});
     report::note_used({"air-time", "ui.uiScopeClose", false, "Kiln does not allow calling it"});
     const auto used_snap = report::used_snapshot();
     check(rev1 > rev0 && report::used_revision() == rev1 + 2 && used_snap.size() == 3, "used functions recorded with revision");
@@ -557,12 +552,12 @@ static void reporting(const char* knowledge_dir) {
               with_used["usedFunctions"][2]["function"] == "ui.uiScopeClose" &&
               with_used["usedFunctions"][2]["why"] == "Kiln does not allow calling it",
           "usedFunctions in report JSON");
-    check(report::line(with_used).find("1 of 3 called functions bound") != std::string::npos,
+    check(report::line(with_used).find("; calls 3 functions itself (1 told to Kiln, 1 internal, 1 refused)") != std::string::npos,
           "partial bound count in mod's log line");
     const json all_bound = report::build(header, {{"air-time", "Air Time", "1.4.0", "started", "", 1, 0}},
                                          record::snapshot(), knowledge, env,
                                          {{"air-time", "queries.voxelRay", true, ""}})["mods"][0];
-    check(report::line(all_bound).find("1 called function bound") != std::string::npos,
+    check(report::line(all_bound).find("; calls 1 function itself (told to Kiln)") != std::string::npos,
           "all bound count in mod's log line");
     report::forget_used();
 

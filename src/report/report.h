@@ -51,6 +51,7 @@ struct UsedFunction {
     std::string function;  // Kiln's id ("ui.dispatchCommand")
     bool bound = false;
     std::string why;       // empty when bound; else why it was not bound
+    bool internal = false; // Kiln's internal tier: Kiln was not asked, `why` says so
 };
 void note_used(const UsedFunction& u);  // any thread
 void forget_used();                     // host tests

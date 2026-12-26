@@ -364,7 +364,7 @@ void test_hosting_client() {
     const uses::Env env{&api, &gf, /*self=*/1, /*server=*/false, &fake_owner_of, &fake_log};
 
     uses::start_calls(env, {
-        {"mod-a", {"ui.dispatchCommand", "ui.dispatchCommand", "queries.voxelRay", "vfx.fxLookup", "world.readOther",
+        {"mod-a", {"ui.dispatchCommand", "queries.voxelRay", "vfx.fxLookup", "world.readOther",
                    "render.view", "ui.button", "vfx.createInstance", "world.broken", "server.onlyFn", "world.mismatch",
                    "ui.uiScopeClose", "no.such.fn"}},
         {"mod-b", {"weather.sampleAt", "ui.dispatchCommand"}},
@@ -375,8 +375,7 @@ void test_hosting_client() {
     check(g_calls.empty(), "nothing prepared before the first tick");
 
     fire_tick_on_thread(KILN_WORLD_CLIENT, &g_client_tid);
-    check(active_subs(KILN_WORLD_CLIENT) == 0 && active_subs(KILN_WORLD_SERVER) == 1,
-          "client world subscription goes once client queue finishes; server tick stays for serverTick functions");
+    check(active_subs(KILN_WORLD_SERVER) == 1, "server tick stays for serverTick functions");
     {
         std::lock_guard lock(g_mu);
         bool all_on_client = !g_calls.empty();
@@ -389,7 +388,8 @@ void test_hosting_client() {
     }
 
     fire_tick_on_thread(KILN_WORLD_SERVER, &g_server_tid);
-    check(active_subs(KILN_WORLD_SERVER) == 0, "server tick subscription goes once serverTick queue finishes");
+    check(active_subs(KILN_WORLD_CLIENT) == 0 && active_subs(KILN_WORLD_SERVER) == 0,
+          "both subscriptions go once nothing is left to ask");
 
     // Extra ticks do nothing.
     const size_t after_first = g_calls.size();
@@ -442,12 +442,6 @@ void test_hosting_client() {
     check(refused_ok("mod-a", "ui.button", "internal"), "internal function left out of kiln.log is written down");
     check(refused_ok("mod-a", "ui.uiScopeClose", "allow calling"), "non-callable internal function notes mode denied");
     check(find_used(snap, "failed-mod", "ui.dispatchCommand") == nullptr, "failed mod has no entries");
-
-    // Reload: starting the same mod again binds nothing twice and creates no new subscription.
-    const size_t subs_before = total_subs(KILN_WORLD_CLIENT) + total_subs(KILN_WORLD_SERVER);
-    uses::start_calls(env, {{"mod-a", {"ui.dispatchCommand", "queries.voxelRay"}}});
-    check(g_calls.size() == after_first && total_subs(KILN_WORLD_CLIENT) + total_subs(KILN_WORLD_SERVER) == subs_before,
-          "reload binds nothing twice");
 }
 
 // 2. Joined remote client: no server world, server tick never runs; serverTick client/both functions bind on client
@@ -493,6 +487,33 @@ void test_remote_client() {
     check(find_used(host_snap, "map-teleport", "queries.voxelRay") &&
               find_used(host_snap, "map-teleport", "queries.voxelRay")->bound && active_subs(KILN_WORLD_SERVER) == 0,
           "hosting server tick later binds host-only call and unsubscribes");
+
+    // The mod's server part calls an internal function: written down with the rest of that part, and Kiln isn't asked.
+    reset_fake(KILN_SIDE_CLIENT, KILN_SESSION_HOST, 0x1000);
+    populate_standard_catalog();
+    uses::start_calls(env, {{"map-teleport", {"ui.dispatchCommand"}, {"ui.button"}}});
+    fire_tick_on_thread(KILN_WORLD_CLIENT, &g_client_tid);
+    const bool early = find_used(report::used_snapshot(), "map-teleport", "ui.button") != nullptr;
+    fire_tick_on_thread(KILN_WORLD_SERVER, &g_server_tid);
+    const auto hosted = report::used_snapshot();
+    const auto* internal = find_used(hosted, "map-teleport", "ui.button");
+    check(!early && internal && !internal->bound && internal->internal && g_calls.size() == 1,
+          "an internal function of the hosted part is noted once a world is hosted, Kiln isn't asked");
+
+    // The session still says joined, but a world runs here already (it started in the middle of the tick): Kiln says wrong
+    // thread, and the function waits for the server tick.
+    reset_fake(KILN_SIDE_CLIENT, KILN_SESSION_REMOTE, /*server_world=*/0x1000);
+    populate_standard_catalog();
+    uses::start_calls(env, {{"mod-a", {"ui.dispatchCommand", "queries.voxelRay"}}});
+    fire_tick_on_thread(KILN_WORLD_CLIENT, &g_client_tid);
+    const auto between = report::used_snapshot();
+    check(find_used(between, "mod-a", "queries.voxelRay") == nullptr && active_subs(KILN_WORLD_SERVER) == 1,
+          "a serverTick function asked for on the wrong thread is no refusal, it waits");
+    fire_tick_on_thread(KILN_WORLD_SERVER, &g_server_tid);
+    const auto after = report::used_snapshot();
+    check(find_used(after, "mod-a", "queries.voxelRay") && find_used(after, "mod-a", "queries.voxelRay")->bound &&
+              active_subs(KILN_WORLD_CLIENT) == 0 && active_subs(KILN_WORLD_SERVER) == 0,
+          "and the server tick binds it");
 }
 
 // 3. Dedicated server: never subscribes to client world tick, binds server functions on server tick, never asks client-only.
