@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1076,7 +1077,346 @@ static void test_message_hooks(LoadedMod& modA, LoadedMod& modB) {
     DestroyWindow(hwnd);
 }
 
-// ---- Test 5: Exceptions, GetLastError, Unwatched mod (64+), Record notes -----------------------
+// ---- Test 5: Kiln takes and gives back the input while no mod asks -------------------------------
+
+// The game's UI frames for `ms` milliseconds.
+static void run_frames(DWORD ms) {
+    const ULONGLONG end = GetTickCount64() + ms;
+    do {
+        input::keys::step();
+        Sleep(5);
+    } while (GetTickCount64() < end);
+}
+
+static void test_rare_questions(LoadedMod& modA) {
+    const input::keys::Backend backend{&fake_async_key, &fake_key_state, &fake_keyboard_state};
+    input::keys::test_set_backend(&backend);
+    auto clean = [] {
+        set_kiln_state(false, false);
+        input::keys::test_reset();
+        g_fk.clear();
+    };
+
+    // A mod asks while Kiln has the input, then not again until the player presses its key much later.
+    clean();
+    set_kiln_state(true, true);
+    check(modA.async_key('G') == 0, "rare: withheld while captured");
+    set_kiln_state(false, false);
+    run_frames(20);
+    g_fk.set_down('G', true, true, false);
+    check(static_cast<uint16_t>(modA.async_key('G')) == 0x8001u, "rare: first question after Kiln closed gets the player's press");
+    check(static_cast<uint16_t>(modA.key_state('G')) == 0x8000u, "rare: the same for GetKeyState");
+
+    // Nobody asked while Kiln had the input: a key still down from the menu is Kiln's all the same.
+    clean();
+    set_kiln_state(true, true);
+    run_frames(20);
+    g_fk.set_down(VK_RETURN, true, true, false);
+    g_fk.set_down(VK_LBUTTON, true, true, false);
+    run_frames(20);
+    set_kiln_state(false, false);
+    run_frames(20);
+    BYTE ks[256]{};
+    check(modA.async_key(VK_RETURN) == 0 && modA.async_key(VK_LBUTTON) == 0, "rare: key and button held from the menu stay withheld");
+    check(modA.key_state(VK_RETURN) == 0 && modA.keyboard_state(ks) && ks[VK_RETURN] == 0 && ks[VK_LBUTTON] == 0,
+          "rare: held from the menu, GetKeyState and GetKeyboardState");
+
+    // They come up while nobody asks; the next question comes with the next press.
+    g_fk.set_down(VK_RETURN, false);
+    g_fk.set_down(VK_LBUTTON, false);
+    run_frames(250);
+    g_fk.set_down(VK_RETURN, true, true, false);
+    g_fk.set_down(VK_LBUTTON, true, true, false);
+    check(static_cast<uint16_t>(modA.key_state(VK_RETURN)) == 0x8000u, "rare: release nobody asked for ends the withholding (GetKeyState)");
+    check(static_cast<uint16_t>(modA.async_key(VK_RETURN)) == 0x8001u && static_cast<uint16_t>(modA.async_key(VK_LBUTTON)) == 0x8001u,
+          "rare: release nobody asked for ends the withholding (GetAsyncKeyState)");
+
+    // A mod that asks for Shift only together with its key (GetKeyState in a message hook).
+    clean();
+    set_kiln_state(true, true);
+    g_fk.set_down(VK_SHIFT, true, true, false);
+    run_frames(20);
+    set_kiln_state(false, false);
+    run_frames(20);
+    check(modA.key_state(VK_SHIFT) == 0, "rare: Shift held from the menu is withheld");
+    g_fk.set_down(VK_SHIFT, false);
+    run_frames(250);
+    g_fk.set_down(VK_SHIFT, true, true, false);
+    check(static_cast<uint16_t>(modA.key_state(VK_SHIFT)) == 0x8000u, "rare: Shift pressed again counts for a mod that never saw it up");
+
+    // The key is up, but the window thread has not read its messages yet: GetKeyState still says down and stays withheld.
+    clean();
+    set_kiln_state(true, true);
+    g_fk.set_down(VK_ESCAPE, true, true, false);
+    run_frames(20);
+    set_kiln_state(false, false);
+    run_frames(10);
+    g_fk.async_val[VK_ESCAPE].store(0);
+    input::keys::step();
+    input::keys::step();
+    check(modA.key_state(VK_ESCAPE) == 0, "rare: queue still says down right after the release, no late press");
+
+    // Looking at the withheld keys leaves the "pressed since the last question" bit of all others alone.
+    g_fk.set_down('Q', false, true, false);
+    run_frames(20);
+    check(static_cast<uint16_t>(modA.async_key('Q')) == 0x0001u, "rare: a tap of another key is still there for the mod");
+
+    clean();
+    input::keys::test_set_backend(nullptr);
+}
+
+// ---- Test 6: one press that comes twice, presses nobody saw the end of ---------------------------
+
+static void test_press_twins(LoadedMod& modA) {
+    input::window::test_set_raw_input(&fake_raw_input);
+    constexpr LPARAM kEscScan = 0x01LL << 16, kRepeat = 1LL << 30;
+    HWND hwnd = make_window_w();
+    ModConfig cfg{};
+    cfg.id = 41;
+    cfg.log = &g_log;
+    cfg.swallow_wnd_input = true;
+    modA.config(&cfg);
+    check(modA.subclass(hwnd, false), "twin: mod subclassed");
+
+    // Kiln closes its menu on Escape's raw record; the window message of the same press comes after that.
+    set_kiln_state(true, true);
+    g_log.clear();
+    SendMessageW(hwnd, WM_INPUT, RIM_INPUT, make_raw_key(0, VK_ESCAPE, true));
+    SendMessageW(hwnd, WM_INPUT, RIM_INPUT, make_raw_mouse(1, RI_MOUSE_LEFT_BUTTON_DOWN));
+    set_kiln_state(false, false);
+    SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, kEscScan);
+    SendMessageW(hwnd, WM_CHAR, 0x1B, kEscScan);
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, 0);
+    check(g_log.count_who(41) == 0 && g_log.count_who(kBaseId, WM_KEYDOWN) == 1 && g_log.count_who(kBaseId, WM_LBUTTONDOWN) == 1,
+          "twin: Escape and the click that closed Kiln's menu do not reach the mod as window messages");
+    SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, kEscScan | kRepeat);
+    g_log.clear();
+    SendMessageW(hwnd, WM_INPUT, RIM_INPUT, make_raw_key(2, VK_ESCAPE, false));
+    SendMessageW(hwnd, WM_KEYUP, VK_ESCAPE, kEscScan);
+    SendMessageW(hwnd, WM_INPUT, RIM_INPUT, make_raw_mouse(3, RI_MOUSE_LEFT_BUTTON_UP));
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, 0);
+    check(g_log.count_who(41) == 0 && g_log.count_who(kBaseId, WM_KEYUP) == 1 && g_log.count_who(kBaseId, WM_LBUTTONUP) == 1,
+          "twin: their releases go to Kiln and the game");
+    g_log.clear();
+    SendMessageW(hwnd, WM_INPUT, RIM_INPUT, make_raw_key(4, VK_ESCAPE, true));
+    SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, kEscScan);
+    SendMessageW(hwnd, WM_INPUT, RIM_INPUT, make_raw_mouse(5, RI_MOUSE_LEFT_BUTTON_DOWN));
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, 0);
+    check(g_log.count_who(41, WM_INPUT) == 2 && g_log.count_who(41, WM_KEYDOWN) == 1 && g_log.count_who(41, WM_LBUTTONDOWN) == 1,
+          "twin: the next press reaches the mod both ways");
+    SendMessageW(hwnd, WM_INPUT, RIM_INPUT, make_raw_key(6, VK_ESCAPE, false));
+    SendMessageW(hwnd, WM_KEYUP, VK_ESCAPE, kEscScan);
+    SendMessageW(hwnd, WM_INPUT, RIM_INPUT, make_raw_mouse(7, RI_MOUSE_LEFT_BUTTON_UP));
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, 0);
+
+    // A key pressed for the mod came up in another window (Alt+Tab). The next press is Kiln's, and so is its release.
+    SendMessageW(hwnd, WM_KEYDOWN, 'S', 0);
+    SendMessageW(hwnd, WM_KILLFOCUS, 0, 0);
+    set_kiln_state(true, true);
+    SendMessageW(hwnd, WM_KEYDOWN, 'S', 0);
+    set_kiln_state(false, false);
+    g_log.clear();
+    SendMessageW(hwnd, WM_KEYUP, 'S', 0);
+    check(g_log.count_who(41) == 0 && g_log.count_who(kBaseId, WM_KEYUP) == 1,
+          "stale: release of Kiln's press is not swallowed by a mod that lost an earlier release");
+    // held for the mod while Kiln opens: repeats stay away, the release still comes
+    SendMessageW(hwnd, WM_KEYDOWN, 'D', 0);
+    set_kiln_state(true, true);
+    g_log.clear();
+    SendMessageW(hwnd, WM_KEYDOWN, 'D', kRepeat);
+    SendMessageW(hwnd, WM_KEYUP, 'D', 0);
+    check(g_log.count_who(41, WM_KEYDOWN) == 0 && g_log.count_who(41, WM_KEYUP) == 1, "stale: a key held for the mod still comes up for it");
+    set_kiln_state(false, false);
+    modA.restore_if_top(hwnd, false);
+
+    // Message hooks never see the window lose the focus (that message is sent, not posted).
+    cfg.id = 42;
+    cfg.swallow_wnd_input = false;
+    cfg.hook_swallow = true;
+    modA.config(&cfg);
+    drain_queue(hwnd);
+    HHOOK h = modA.install_hook(WH_GETMESSAGE, GetCurrentThreadId(), false);
+    check(h != nullptr, "stale-hook: hook installed");
+    auto post_raw = [&](size_t slot, USHORT vk, bool down) {
+        MSG m{};
+        PostMessageW(hwnd, WM_INPUT, RIM_INPUT, make_raw_key(slot, vk, down));
+        PeekMessageW(&m, hwnd, 0, 0, PM_REMOVE);
+        return m.message == WM_NULL;  // the mod got it (and swallowed it)
+    };
+    check(post_raw(0, 'S', true), "stale-hook: press for the mod");
+    set_kiln_state(true, true);
+    check(!post_raw(1, 'R', true), "stale-hook: press for Kiln");
+    set_kiln_state(false, false);
+    check(!post_raw(2, 'R', true), "stale-hook: Windows repeats the held key, still Kiln's");
+    Sleep(1700);  // both keys came up in another window
+    check(post_raw(3, 'R', true), "stale-hook: the next press reaches the mod");
+    check(post_raw(4, 'R', false), "stale-hook: and its release");
+    set_kiln_state(true, true);
+    check(!post_raw(5, 'S', true), "stale-hook: a press for Kiln of the other key");
+    set_kiln_state(false, false);
+    check(!post_raw(6, 'S', false), "stale-hook: its release is Kiln's too");
+    modA.unhook(h);
+    drain_queue(hwnd);
+    DestroyWindow(hwnd);
+}
+
+// ---- Test 7: a mod starts to listen while something is held for Kiln -----------------------------
+
+static void test_install_while_held(LoadedMod& modA) {
+    const input::keys::Backend backend{&fake_async_key, &fake_key_state, &fake_keyboard_state};
+    input::keys::test_set_backend(&backend);
+    input::keys::test_reset();
+    g_fk.clear();
+    HWND hwnd = make_window_w();
+    ModConfig cfg{};
+    cfg.id = 51;
+    cfg.log = &g_log;
+    cfg.swallow_wnd_input = true;
+    modA.config(&cfg);
+
+    for (const bool closed_first : {false, true}) {
+        const char* label = closed_first ? "installed right after Kiln closed" : "installed while captured";
+        input::keys::test_reset();
+        g_fk.clear();
+        set_kiln_state(true, true);
+        input::keys::step();
+        g_fk.set_down(VK_LBUTTON, true, true, false);
+        g_fk.set_down('Y', true, true, false);
+        if (closed_first) {
+            set_kiln_state(false, false);
+            input::keys::step();
+        }
+        checkf(modA.subclass(hwnd, false), "held-install", label);
+        set_kiln_state(false, false);
+        g_log.clear();
+        SendMessageW(hwnd, WM_LBUTTONUP, 0, 0);
+        SendMessageW(hwnd, WM_KEYUP, 'Y', 0);
+        SendMessageW(hwnd, WM_INPUT, RIM_INPUT, make_raw_key(0, 'Y', false));
+        SendMessageW(hwnd, WM_INPUT, RIM_INPUT, make_raw_mouse(1, RI_MOUSE_LEFT_BUTTON_UP));
+        checkf(g_log.count_who(51) == 0 && g_log.count_who(kBaseId, WM_LBUTTONUP) == 1 && g_log.count_who(kBaseId, WM_KEYUP) == 1,
+               "held-install: releases reach Kiln and the game", label);
+        g_log.clear();
+        SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, 0);
+        SendMessageW(hwnd, WM_KEYDOWN, 'Y', 0);
+        SendMessageW(hwnd, WM_KEYUP, 'Y', 0);
+        SendMessageW(hwnd, WM_LBUTTONUP, 0, 0);
+        checkf(g_log.count_who(51) == 4, "held-install: the next press is the mod's", label);
+        modA.restore_if_top(hwnd, false);
+    }
+
+    // Held for the game or the mod, nothing of Kiln's: as without us.
+    input::keys::test_reset();
+    g_fk.clear();
+    set_kiln_state(false, false);
+    g_fk.set_down(VK_RBUTTON, true, true, false);
+    check(modA.subclass(hwnd, false), "held-install: installed in play");
+    g_log.clear();
+    SendMessageW(hwnd, WM_RBUTTONUP, 0, 0);
+    check(g_log.count_who(51, WM_RBUTTONUP) == 1, "held-install: a release in play reaches the mod");
+    modA.restore_if_top(hwnd, false);
+    DestroyWindow(hwnd);
+    g_fk.clear();
+    input::keys::test_reset();
+    input::keys::test_set_backend(nullptr);
+}
+
+// ---- Test 8: procedures installed over one another again and again --------------------------------
+
+// Stands for Kiln on top of a mod: it keeps what was below it and stops a loop after 64 levels, as Kiln does.
+constexpr int kKilnId = 98;
+static WNDPROC g_kiln_below = nullptr;
+static LRESULT CALLBACK KilnWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    static int depth = 0;
+    if (depth >= 64) return DefWindowProcW(hwnd, msg, wp, lp);
+    g_log.events[g_log.count < 512 ? g_log.count++ : 511] = {kKilnId, msg, wp, lp, 0};
+    ++depth;
+    const LRESULT r = CallWindowProcW(g_kiln_below, hwnd, msg, wp, lp);
+    --depth;
+    return r;
+}
+
+static void test_wndproc_loops(LoadedMod& modA, LoadedMod& modB) {
+    set_kiln_state(false, false);
+    ModConfig cA{1, &g_log}, cB{2, &g_log};
+    modA.config(&cA);
+    modB.config(&cB);
+    auto order_is = [](std::initializer_list<int> who) {
+        if (g_log.count != static_cast<int>(who.size())) {
+            std::printf("  %d calls instead of %zu\n", g_log.count, who.size());
+            return false;
+        }
+        int i = 0;
+        for (int w : who)
+            if (g_log.events[i++].who != w) return false;
+        return true;
+    };
+    auto send = [&](HWND hwnd) {
+        g_log.clear();
+        SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+    };
+
+    // A opens its panel, B opens its own over it, A closes (not on top: it leaves its procedure in) and opens again.
+    {
+        HWND hwnd = make_window_w();
+        check(modA.subclass(hwnd, false) && modB.subclass(hwnd, false), "loop: A, then B");
+        check(!modA.restore_if_top(hwnd, false), "loop: A is not on top and stays in");
+        check(modA.subclass(hwnd, false), "loop: A opens again over B");
+        send(hwnd);
+        check(order_is({1, 2, kBaseId}), "loop: one wheel step is one for A, for B and for the game");
+        set_kiln_state(true, true);
+        send(hwnd);
+        check(order_is({kBaseId}), "loop: Captured skips both");
+        set_kiln_state(false, false);
+        check(modA.restore_if_top(hwnd, false), "loop: A closes");
+        send(hwnd);
+        check(order_is({2, 1, kBaseId}), "loop: B is on top again, everyone gets it once");
+        check(modB.subclass(hwnd, false) && modB.restore_if_top(hwnd, false), "loop: B closes too");
+        send(hwnd);
+        check(g_log.count_who(kBaseId) == 1, "loop: the game still gets it once");
+        DestroyWindow(hwnd);
+    }
+
+    // Kiln came on top of A (A was there before Kiln), and A installs again on top of Kiln.
+    {
+        HWND hwnd = make_window_w();
+        check(modA.subclass(hwnd, false), "kiln-between: A");
+        g_kiln_below = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&KilnWndProc)));
+        check(modA.subclass(hwnd, false), "kiln-between: A again, on top of Kiln");
+        send(hwnd);
+        check(order_is({1, kKilnId, kBaseId}), "kiln-between: A, Kiln and the game get it once");
+        set_kiln_state(true, true);
+        send(hwnd);
+        check(order_is({kKilnId, kBaseId}), "kiln-between: Captured skips A, Kiln and the game get it");
+        set_kiln_state(false, false);
+        bool all = true;
+        for (int i = 0; i < 300; ++i) all = all && modA.restore_if_top(hwnd, false) && modA.subclass(hwnd, false);
+        check(all, "kiln-between: 300 times closed and opened");
+        send(hwnd);
+        check(order_is({1, kKilnId, kBaseId}), "kiln-between: still once each");
+        set_kiln_state(true, true);
+        send(hwnd);
+        check(order_is({kKilnId, kBaseId}), "kiln-between: still filtered");
+        set_kiln_state(false, false);
+        DestroyWindow(hwnd);
+    }
+
+    // The game makes its window again and again (display mode, monitor): every one is filtered.
+    for (int i = 0; i < 300; ++i) {
+        HWND hwnd = make_window_w();
+        modA.subclass(hwnd, false);
+        DestroyWindow(hwnd);
+    }
+    HWND hwnd = make_window_w();
+    check(modA.subclass(hwnd, false), "many-windows: the 301st window");
+    set_kiln_state(true, true);
+    send(hwnd);
+    check(order_is({kBaseId}), "many-windows: it is filtered like the first");
+    set_kiln_state(false, false);
+    modA.restore_if_top(hwnd, false);
+    DestroyWindow(hwnd);
+}
+
+// ---- Test 9: Exceptions, GetLastError, Unwatched mod (64+), Record notes -----------------------
 
 static void test_safety_and_records(LoadedMod& modA, LoadedMod& modB, LoadedMod& modUnwatched) {
     HWND hwnd = make_window_w();
@@ -1182,6 +1522,10 @@ int main() {
     test_wndproc_table(modA);
     test_wndproc_chains(modA, modB, modAGen2);
     test_message_hooks(modA, modB);
+    test_rare_questions(modA);
+    test_press_twins(modA);
+    test_install_while_held(modA);
+    test_wndproc_loops(modA, modB);
     test_safety_and_records(modA, modB, modUnwatched);
 
     std::printf("keys_test: %d passed, %d failed\n", passed, failed);

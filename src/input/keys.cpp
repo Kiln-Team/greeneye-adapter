@@ -2,6 +2,7 @@
 #include "keys.h"
 
 #include <atomic>
+#include <bit>
 #include <cstdint>
 
 #include "state.h"
@@ -46,6 +47,13 @@ struct Domain {
 Domain g_mouse;
 Domain g_keys;
 
+// For step(): is anything latched, and since when each latched key is up (GetTickCount, never 0; 0: not seen up yet).
+std::atomic<bool> g_latched{false};
+std::atomic<DWORD> g_up_since[256]{};
+// GetKeyState follows the messages the asking thread has read, a little behind the key itself. Its latch stays this long
+// after the key came up, so a late "still down" is no new press.
+constexpr DWORD kQueueMs = 100;
+
 std::atomic<SHORT(WINAPI*)(int)> g_async_fn{nullptr};
 std::atomic<SHORT(WINAPI*)(int)> g_key_fn{nullptr};
 std::atomic<BOOL(WINAPI*)(PBYTE)> g_kbd_fn{nullptr};
@@ -83,7 +91,10 @@ void snapshot_domain(Domain& d, bool mouse) noexcept {
         const bool ad = (call_async(vk) & 0x8000) != 0;
         const bool sd = have_ks ? ((ks[u] & 0x80u) != 0) : ((call_key(vk) & 0x8000) != 0);
         if (ad) async_down[u >> 6] |= bit;
-        if (ad || sd) sync_down[u >> 6] |= bit;
+        if (ad || sd) {
+            sync_down[u >> 6] |= bit;
+            g_up_since[u].store(0, std::memory_order_relaxed);
+        }
     };
 
     if (mouse) {
@@ -96,6 +107,7 @@ void snapshot_domain(Domain& d, bool mouse) noexcept {
 
     d.async_latch.or_words(async_down);
     d.sync_latch.or_words(sync_down);
+    if (sync_down[0] | sync_down[1] | sync_down[2] | sync_down[3]) g_latched.store(true, std::memory_order_release);
     uint8_t expected = kSnapping;
     d.state.compare_exchange_strong(expected, kIdle, std::memory_order_acq_rel, std::memory_order_acquire);
     ::SetLastError(err);
@@ -116,6 +128,32 @@ bool advance(Domain& d, bool mouse, bool blocked) noexcept {
         return d.state.load(std::memory_order_acquire) != kIdle;
     }
     return true;
+}
+
+// Lets go of the latched keys of `d` that are up. Asks Windows only for latched keys: GetAsyncKeyState's bit 0 ("pressed
+// since the last question") of all others belongs to the mods. Returns true while something stays latched.
+bool sweep(Domain& d) noexcept {
+    bool left = false;
+    for (int i = 0; i < 4; ++i) {
+        const uint64_t async_bits = d.async_latch.w[i].load(std::memory_order_acquire);
+        uint64_t bits = async_bits | d.sync_latch.w[i].load(std::memory_order_acquire);
+        for (; bits; bits &= bits - 1) {
+            const int bit = std::countr_zero(bits), vk = i * 64 + bit;
+            const DWORD now = ::GetTickCount() | 1;
+            DWORD since = g_up_since[vk].load(std::memory_order_relaxed);
+            if ((async_bits >> bit) & 1 || !since) {
+                if (call_async(vk) & 0x8000) {
+                    left = true;
+                    continue;
+                }
+                d.async_latch.clear_bit(vk);
+                g_up_since[vk].store(since = now, std::memory_order_relaxed);
+            }
+            if (now - since >= kQueueMs) d.sync_latch.clear_bit(vk);
+            else left = true;
+        }
+    }
+    return left;
 }
 
 }  // namespace
@@ -194,6 +232,29 @@ void observe(bool captured, bool keys_blocked) noexcept {
     (void)advance(g_keys, false, captured || keys_blocked);
 }
 
+void step() noexcept {
+    const bool cap = input::captured();
+    observe(cap, input::keys_blocked());
+    if (!g_latched.load(std::memory_order_acquire)) return;
+    const DWORD err = ::GetLastError();
+    g_latched.store(false, std::memory_order_release);  // first, so that a snapshot on another thread is not lost
+    const bool mouse = sweep(g_mouse), keys = sweep(g_keys);
+    if (mouse || keys) g_latched.store(true, std::memory_order_release);
+    ::SetLastError(err);
+}
+
+void held_for_kiln(bool (&down)[256]) noexcept {
+    const DWORD err = ::GetLastError();
+    const bool cap = input::captured();
+    observe(cap, input::keys_blocked());
+    for (int vk = 0; vk < 256; ++vk) {
+        const Domain& d = is_mouse_vk(vk) ? g_mouse : g_keys;
+        down[vk] = vk != 0 && (d.async_latch.test(vk) || d.state.load(std::memory_order_acquire) != kIdle) &&
+                   (call_async(vk) & 0x8000) != 0;
+    }
+    ::SetLastError(err);
+}
+
 void test_set_backend(const Backend* backend) noexcept {
     g_async_fn.store(backend ? backend->async_key : nullptr, std::memory_order_release);
     g_key_fn.store(backend ? backend->key : nullptr, std::memory_order_release);
@@ -203,6 +264,8 @@ void test_set_backend(const Backend* backend) noexcept {
 void test_reset() noexcept {
     g_mouse.reset();
     g_keys.reset();
+    g_latched.store(false, std::memory_order_release);
+    for (auto& since : g_up_since) since.store(0, std::memory_order_relaxed);
 }
 
 }  // namespace kgreeneye::input::keys

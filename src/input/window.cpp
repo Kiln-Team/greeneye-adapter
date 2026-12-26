@@ -106,8 +106,18 @@ uint8_t mouse_button_mask(UINT msg, WPARAM wp) noexcept {
     }
 }
 
+// A raw record carries no "repeated" flag. Windows repeats a held key after at most a second and then faster, and never
+// takes it up again after a pause: a raw press of the same key after a longer silence is a new one, and its release went
+// to another window (Alt+Tab; a message hook never hears of the lost focus).
+constexpr DWORD kRepeatMs = 1500;
+// The raw record and the window message of one press carry the same time, give or take.
+constexpr DWORD kTwinMs = 100;
+bool same_time(DWORD a, DWORD b) noexcept { return static_cast<DWORD>(a - b + kTwinMs) <= 2 * kTwinMs; }
+
 // Per-wrapper press/release tracking (shared by WndProc and WH_GETMESSAGE wrappers).
-// Legacy messages and WM_INPUT raw records are tracked separately because Windows sends both for one physical press.
+// Legacy messages and WM_INPUT raw records are tracked separately because Windows sends both for one physical press: the
+// raw record first. Kiln acts on that one, so the press that closes its page can have its window message come when Kiln has
+// let go already; it stays withheld with its raw record.
 struct InputFilter {
     uint8_t saw_key[256]{};
     uint8_t withheld_key[256]{};
@@ -118,8 +128,31 @@ struct InputFilter {
     uint8_t saw_raw_btn = 0;
     uint8_t withheld_raw_btn = 0;
     uint8_t withheld_char_scan = 0;
+    DWORD raw_time[256]{};     // message time of the last raw press of each key
+    DWORD withheld_raw_btn_time = 0;
 
-    void reset() noexcept { std::memset(this, 0, sizeof(*this)); }
+    // A listener starts now: what is held down for Kiln at this moment was never this mod's, so neither is its release.
+    void start() noexcept {
+        std::memset(this, 0, sizeof(*this));
+        bool down[256];
+        keys::held_for_kiln(down);
+        const DWORD now = ::GetTickCount();
+        for (int vk = 1; vk < 256; ++vk) {
+            if (!down[vk]) continue;
+            switch (vk) {
+                case VK_LBUTTON: withheld_btn |= 1u << 0; break;
+                case VK_RBUTTON: withheld_btn |= 1u << 1; break;
+                case VK_MBUTTON: withheld_btn |= 1u << 2; break;
+                case VK_XBUTTON1: withheld_btn |= 1u << 3; break;
+                case VK_XBUTTON2: withheld_btn |= 1u << 4; break;
+                default:
+                    withheld_key[vk] = withheld_raw_key[vk] = 1;
+                    raw_time[vk] = now;
+            }
+        }
+        withheld_raw_btn = withheld_btn;
+        withheld_raw_btn_time = now;
+    }
 
     void clear_withheld() noexcept {
         std::memset(withheld_key, 0, sizeof(withheld_key));
@@ -131,7 +164,8 @@ struct InputFilter {
 
     // Returns true if the message should reach the mod, false to skip the mod.
     // `mutate`: false on WH_GETMESSAGE PM_NOREMOVE so peeking does not consume release tracking before PM_REMOVE.
-    bool allow(UINT msg, WPARAM wp, LPARAM lp, bool cap, bool kb, bool mutate) noexcept {
+    // `time`: the message's own time.
+    bool allow(UINT msg, WPARAM wp, LPARAM lp, DWORD time, bool cap, bool kb, bool mutate) noexcept {
         const bool keys_blocked = cap || kb;
         switch (msg) {
             case WM_KILLFOCUS:
@@ -146,15 +180,17 @@ struct InputFilter {
                 const uint32_t vk = static_cast<uint32_t>(wp) & 0xFFu;
                 const auto scan = static_cast<uint8_t>((static_cast<uint64_t>(lp) >> 16) & 0xFFu);
                 const bool repeat = (static_cast<uint64_t>(lp) & (uint64_t{1} << 30)) != 0;
-                if (keys_blocked) {
+                const bool twin = !repeat && withheld_raw_key[vk] && same_time(time, raw_time[vk]);
+                if (keys_blocked || twin || (withheld_key[vk] && repeat)) {
                     if (mutate) {
-                        if (!saw_key[vk]) withheld_key[vk] = 1;
+                        // The repeats of a press the mod saw leave its release owed; any other press here is Kiln's, also
+                        // when the mod still waits for a release that went to another window.
+                        if (!(repeat && saw_key[vk])) {
+                            saw_key[vk] = 0;
+                            withheld_key[vk] = 1;
+                        }
                         if (scan) withheld_char_scan = scan;
                     }
-                    return false;
-                }
-                if (withheld_key[vk] && repeat) {
-                    if (mutate && scan) withheld_char_scan = scan;
                     return false;
                 }
                 if (mutate) {
@@ -211,7 +247,7 @@ struct InputFilter {
             case WM_XBUTTONDBLCLK: {
                 const uint8_t mask = mouse_button_mask(msg, wp);
                 if (!mask) return !cap;
-                if (cap) {
+                if (cap || ((withheld_raw_btn & mask) && same_time(time, withheld_raw_btn_time))) {
                     if (mutate) {
                         withheld_btn |= mask;
                         saw_btn &= static_cast<uint8_t>(~mask);
@@ -245,14 +281,14 @@ struct InputFilter {
             }
 
             case WM_INPUT:
-                return allow_raw(reinterpret_cast<HRAWINPUT>(lp), cap, keys_blocked, mutate);
+                return allow_raw(reinterpret_cast<HRAWINPUT>(lp), time, cap, keys_blocked, mutate);
 
             default:
                 return true;
         }
     }
 
-    bool allow_raw(HRAWINPUT handle, bool cap, bool keys_blocked, bool mutate) noexcept {
+    bool allow_raw(HRAWINPUT handle, DWORD time, bool cap, bool keys_blocked, bool mutate) noexcept {
         alignas(8) uint8_t buf[256]{};
         UINT size = sizeof(buf);
         const UINT got = call_raw_input(handle, RID_INPUT, buf, &size, sizeof(RAWINPUTHEADER));
@@ -273,11 +309,16 @@ struct InputFilter {
             const bool down = (ri->data.keyboard.Flags & RI_KEY_BREAK) == 0;
             if (vk >= 256) return !keys_blocked;
             if (down) {
+                const bool repeat = (saw_raw_key[vk] || withheld_raw_key[vk]) && time - raw_time[vk] <= kRepeatMs;
+                if (mutate) raw_time[vk] = time;
                 if (keys_blocked) {
-                    if (mutate && !saw_raw_key[vk]) withheld_raw_key[vk] = 1;
+                    if (mutate && !(repeat && saw_raw_key[vk])) {
+                        saw_raw_key[vk] = 0;
+                        withheld_raw_key[vk] = 1;
+                    }
                     return false;
                 }
-                if (withheld_raw_key[vk]) return false;  // raw repeat of a withheld press
+                if (withheld_raw_key[vk] && repeat) return false;
                 if (mutate) {
                     saw_raw_key[vk] = 1;
                     withheld_raw_key[vk] = 0;
@@ -317,6 +358,7 @@ struct InputFilter {
                 if (mutate) {
                     saw_raw_btn &= static_cast<uint8_t>(~(ups | downs));
                     withheld_raw_btn = static_cast<uint8_t>((withheld_raw_btn | downs) & ~ups);
+                    if (downs) withheld_raw_btn_time = time;
                 }
                 return owed != 0;
             }
@@ -340,6 +382,7 @@ struct InputFilter {
 
 struct WndSlot {
     std::atomic<bool> used{false};
+    bool linked = false;     // under g_wnd_mu: a message may still come through it, so `below` must stay as it is
     uint32_t caller_id = 0;  // immutable once used == true
     HWND hwnd = nullptr;     // immutable once used == true
     bool unicode = true;     // immutable once used == true
@@ -358,6 +401,17 @@ std::array<WndSlot, kMaxWndSlots> g_wnd_slots;
 std::array<KnownBelow, kMaxKnownBelow> g_known_below{};
 size_t g_known_count = 0;
 thread_local int t_wnd_depth = 0;
+
+// The mods' procedures at work on this thread, innermost first.
+struct Active {
+    const Active* outer;
+    LONG_PTR target;
+    HWND hwnd;
+    UINT msg;
+    WPARAM wp;
+    LPARAM lp;
+};
+thread_local const Active* t_active = nullptr;
 
 LRESULT wnd_dispatch(size_t idx, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
@@ -414,9 +468,18 @@ bool is_known_below_locked(HWND hwnd, LONG_PTR proc) noexcept {
     return false;
 }
 
-void forget_window_below(HWND hwnd) noexcept {
+// The window is gone, and `idx` has given its last message on: that slot, and those of this window nothing leads to any
+// more, are free for another window.
+void forget_window(HWND hwnd, size_t idx) noexcept {
     if (!hwnd) return;
     SrwGuard lock(g_wnd_mu);
+    for (size_t i = 0; i < kMaxWndSlots; ++i) {
+        WndSlot& s = g_wnd_slots[i];
+        if (s.used.load(std::memory_order_acquire) && s.hwnd == hwnd && (i == idx || !s.linked)) {
+            s.linked = false;
+            s.used.store(false, std::memory_order_release);
+        }
+    }
     size_t write = 0;
     for (size_t read = 0; read < g_known_count; ++read)
         if (g_known_below[read].hwnd != hwnd) g_known_below[write++] = g_known_below[read];
@@ -433,6 +496,21 @@ bool in_chain(LONG_PTR cur, LONG_PTR want) noexcept {
         p = g_wnd_slots[idx].below.load(std::memory_order_acquire);
     }
     return false;
+}
+
+// Under g_wnd_mu: the window's procedure went from `top` to `now`. Our procedures that were left out by this (a mod put
+// back what it found) are free to be installed anew; those from `now` down are in use.
+void relink_locked(LONG_PTR top, LONG_PTR now) noexcept {
+    auto mark = [](LONG_PTR p, LONG_PTR end, bool linked) noexcept {
+        for (int step = 0; step < kMaxChainDepth && p && p != end; ++step) {
+            const size_t idx = find_our_thunk(p);
+            if (idx == kMaxWndSlots) return;
+            g_wnd_slots[idx].linked = linked;
+            p = g_wnd_slots[idx].below.load(std::memory_order_acquire);
+        }
+    };
+    if (!in_chain(now, top)) mark(top, now, false);
+    mark(now, 0, true);
 }
 
 // If `proc` is a wrapper belonging to this `(caller_id, hwnd, unicode)`, unwrap it back to the mod's own procedure.
@@ -467,6 +545,12 @@ LRESULT wnd_dispatch(size_t idx, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     WndSlot& s = g_wnd_slots[idx];
     const LONG_PTR below = s.below.load(std::memory_order_acquire);
     if (t_wnd_depth >= kMaxChainDepth) return call_proc_safe(s.unicode, below, hwnd, msg, wp, lp);
+    // This mod is at work on this very message further up. It happens when mod A installs its procedure again over mod B's
+    // (or Kiln's) while its first one is still below: every mod keeps one "previous" procedure, so A and B would call each
+    // other without end. A had its turn; the message goes on to what lies below.
+    for (const Active* a = t_active; a; a = a->outer)
+        if (a->target == s.target && a->hwnd == hwnd && a->msg == msg && a->wp == wp && a->lp == lp)
+            return call_proc_safe(s.unicode, below, hwnd, msg, wp, lp);
     struct DepthGuard {
         DepthGuard() noexcept { ++t_wnd_depth; }
         ~DepthGuard() noexcept { --t_wnd_depth; }
@@ -478,12 +562,17 @@ LRESULT wnd_dispatch(size_t idx, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         const bool cap = input::captured();
         const bool kb = cap || input::keys_blocked();
         keys::observe(cap, kb);
-        deliver = s.filter.allow(msg, wp, lp, cap, kb, true);
+        deliver = s.filter.allow(msg, wp, lp, static_cast<DWORD>(::GetMessageTime()), cap, kb, true);
         ::SetLastError(err);
     }
 
     LRESULT res = 0;
     if (deliver) {
+        struct ActiveGuard {
+            Active now;
+            ~ActiveGuard() noexcept { t_active = now.outer; }
+        } active{{t_active, s.target, hwnd, msg, wp, lp}};
+        t_active = &active.now;
         try {
             res = s.target ? reinterpret_cast<CppWndProc>(s.target)(hwnd, msg, wp, lp)
                            : call_proc_safe(s.unicode, below, hwnd, msg, wp, lp);
@@ -496,8 +585,7 @@ LRESULT wnd_dispatch(size_t idx, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     if (msg == WM_NCDESTROY && !shutting_down()) {
         const DWORD err = ::GetLastError();
-        s.filter.reset();
-        forget_window_below(hwnd);
+        forget_window(hwnd, idx);
         ::SetLastError(err);
     }
     return res;
@@ -549,7 +637,7 @@ LRESULT hook_dispatch(size_t idx, int code, WPARAM wp, LPARAM lp) {
             const bool kb = cap || input::keys_blocked();
             keys::observe(cap, kb);
             const bool mutate = (wp & PM_REMOVE) != 0;
-            deliver = s.filter.allow(m->message, m->wParam, m->lParam, cap, kb, mutate);
+            deliver = s.filter.allow(m->message, m->wParam, m->lParam, m->time, cap, kb, mutate);
             ::SetLastError(err);
         }
     }
@@ -617,12 +705,14 @@ LONG_PTR set_window_long_ptr(uint32_t caller_id, HWND hwnd, int index, LONG_PTR 
                 }
             }
             if (!pass_through) {
-                // Reuse an inactive slot for the exact same (caller_id, hwnd, unicode, target) so opening/closing a
-                // mod panel repeatedly never exhausts the pool.
+                // Reuse a slot of the exact same (caller_id, hwnd, unicode, target) that nothing leads to any more, so
+                // opening/closing a mod panel repeatedly never exhausts the pool. One that is still linked (Kiln or
+                // another program's procedure lies on top of it) keeps its `below`: changed to what is on top now, it
+                // would lead round in a circle and the message would never reach the game.
                 for (size_t i = 0; i < kMaxWndSlots; ++i) {
                     const WndSlot& s = g_wnd_slots[i];
-                    if (s.used.load(std::memory_order_acquire) && s.caller_id == caller_id && s.hwnd == hwnd &&
-                        s.unicode == unicode && s.target == value) {
+                    if (s.used.load(std::memory_order_acquire) && !s.linked && s.caller_id == caller_id &&
+                        s.hwnd == hwnd && s.unicode == unicode && s.target == value) {
                         slot_idx = i;
                         break;
                     }
@@ -642,7 +732,8 @@ LONG_PTR set_window_long_ptr(uint32_t caller_id, HWND hwnd, int index, LONG_PTR 
                     }
                 }
                 if (slot_idx != kMaxWndSlots) {
-                    g_wnd_slots[slot_idx].filter.reset();
+                    g_wnd_slots[slot_idx].filter.start();
+                    g_wnd_slots[slot_idx].linked = true;
                     g_wnd_slots[slot_idx].below.store(cur, std::memory_order_release);
                     install_val = thunk_addr(slot_idx);
                 }
@@ -655,9 +746,10 @@ LONG_PTR set_window_long_ptr(uint32_t caller_id, HWND hwnd, int index, LONG_PTR 
     const DWORD call_err = ::GetLastError();
 
     if (prev == 0 && call_err != 0) {
-        if (fresh_slot && slot_idx != kMaxWndSlots) {
+        if (slot_idx != kMaxWndSlots) {
             SrwGuard lock(g_wnd_mu);
-            g_wnd_slots[slot_idx].used.store(false, std::memory_order_release);
+            g_wnd_slots[slot_idx].linked = false;
+            if (fresh_slot) g_wnd_slots[slot_idx].used.store(false, std::memory_order_release);
         }
         ::SetLastError(call_err);
         return 0;
@@ -666,10 +758,9 @@ LONG_PTR set_window_long_ptr(uint32_t caller_id, HWND hwnd, int index, LONG_PTR 
     if (prev) {
         if (slot_idx != kMaxWndSlots && prev != install_val)
             g_wnd_slots[slot_idx].below.store(prev, std::memory_order_release);
-        if (find_our_thunk(prev) == kMaxWndSlots) {
-            SrwGuard lock(g_wnd_mu);
-            remember_below_locked(hwnd, prev);
-        }
+        SrwGuard lock(g_wnd_mu);
+        remember_below_locked(hwnd, prev);
+        relink_locked(prev, install_val);
     }
 
     const LONG_PTR out = unwrap_for(caller_id, hwnd, unicode, prev);
@@ -690,7 +781,7 @@ HHOOK set_windows_hook(int hook, HOOKPROC fn, HINSTANCE module, DWORD thread, bo
                 g_hook_slots[i].in_flight.load(std::memory_order_acquire) == 0) {
                 idx = i;
                 g_hook_slots[i].target.store(fn, std::memory_order_release);
-                g_hook_slots[i].filter.reset();
+                g_hook_slots[i].filter.start();
                 g_hook_slots[i].hook = nullptr;
                 g_hook_slots[i].active.store(true, std::memory_order_release);
                 break;

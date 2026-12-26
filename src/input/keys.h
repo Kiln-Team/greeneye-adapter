@@ -16,6 +16,15 @@ BOOL WINAPI keyboard_state(PBYTE out) noexcept;
 // away even before a mod polls them.
 void observe(bool captured, bool keys_blocked) noexcept;
 
+// Once per frame of the game's UI, always on the same thread: notices that Kiln took or gave back the input, and that a
+// withheld key came up, also while no mod asks. Without it a mod that asks rarely loses the player's next press of that
+// key. Two atomic loads when nothing is withheld.
+void step() noexcept;
+
+// Keys and buttons (by virtual key code) that are down now and were pressed for Kiln: a listener that starts now
+// (window.cpp) must not get their release either.
+void held_for_kiln(bool (&down)[256]) noexcept;
+
 // For tests only: stand-in Windows functions (null = real user32) and a clean slate.
 struct Backend {
     SHORT(WINAPI* async_key)(int) = nullptr;
