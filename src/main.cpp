@@ -25,6 +25,7 @@
 #include "host/greeneye_internal.h"
 #include "host/greeneye_json.h"
 #include "imports/bind.h"
+#include "input/state.h"
 #include "kiln/names.h"
 #include "kiln/place.h"
 #include "kiln_greeneye.h"
@@ -32,6 +33,7 @@
 #include "kiln_native.h"
 #include "record.h"
 #include "report/live.h"
+#include "services/kiln_ui.h"
 
 namespace kgreeneye {
 namespace {
@@ -428,6 +430,7 @@ void start(bool hooks) {
     if (H.api->size >= offsetof(KilnApi, symbol) + sizeof(H.api->symbol)) names::table().read_calls(H.api->symbol);
     Log("Kiln lists %zu functions of this game by name, and %zu single calls", names::table().size(), names::table().calls());
     g_placer.use({g_hooks, g_gf, wrap::find(g_gf), &names::table()});
+    if (g_side == KILN_SIDE_CLIENT) input::use(static_cast<const KilnUiApi*>(H.api->service(kcompat::kstr(KILN_UI_SERVICE), 1)));
     hot::Init(g_side == KILN_SIDE_SERVER ? kGreeneyeServer : kGreeneyeClient, with_slash(game), g_hot, kiln_code_reader(),
               KILN_HOOKS_CODE_RANGE_MAX);
     hot::SetNote(&hook_written);
