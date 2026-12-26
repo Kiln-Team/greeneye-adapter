@@ -3,6 +3,7 @@
 """Compares rehearsal run outputs against tests/rehearsal_expected.json and prints a one-screen verdict."""
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -43,6 +44,11 @@ def compare_run(run: dict, expected: dict) -> tuple[bool, list[str]]:
         diffs.append(f"[{mode}] non-zero exit code: {run.get('exitCode')}")
     for c in run.get("crashes") or []:
         diffs.append(f"[{mode}] CRASH {c.get('code')} at {c.get('module')}+{c.get('offset')}")
+    if "textDiff" not in run:
+        diffs.append(f"[{mode}] missing .text comparison")
+    for decl in run.get("kilnInPlace", []):
+        if decl["rc"]:
+            diffs.append(f"[{mode}] rejected declaration {decl['ref']} ({decl['rc']})")
     unacc = (run.get("textDiff") or {}).get("unaccountedRuns") or []
     if unacc:
         sample = ", ".join(f"{u.get('rva')}({u.get('bytes')}B)" for u in unacc[:5])
@@ -69,10 +75,12 @@ def compare_run(run: dict, expected: dict) -> tuple[bool, list[str]]:
         if e is None:
             diffs.append(f"[{mode}] {mid}: unexpected new mod ({a['status']}, routes={a['routes']}, patches={a['codeChanges']})")
             continue
+        if "version" in e and a["version"] != e["version"]:
+            diffs.append(f"[{mode}] {mid}: version {a['version']} != expected {e['version']}")
         if a["status"] != e.get("status", "started"):
             diffs.append(f"[{mode}] {mid}: status {a['status']!r} != expected {e.get('status')!r}")
         e_routes = e.get("routes") or {}
-        for r in ROUTES:
+        for r in sorted(set(ROUTES) | a["routes"].keys() | e_routes.keys()):
             av, ev = a["routes"].get(r, 0), e_routes.get(r, 0)
             if av != ev:
                 diffs.append(f"[{mode}] {mid}: route '{r}' {av} != expected {ev}")
@@ -119,6 +127,7 @@ def make_expected(all_run: dict, solo_runs: dict, reload_run: dict | None) -> di
         for m in (run.get("report") or {}).get("mods") or []:
             s = summarize_mod(m)
             out[m["id"]] = {
+                "version": s["version"],
                 "status": s["status"],
                 "routes": s["routes"],
                 "codeChanges": s["codeChanges"],
@@ -138,11 +147,40 @@ def make_expected(all_run: dict, solo_runs: dict, reload_run: dict | None) -> di
             doc["solo"][mid] = mm[mid]
     if reload_run:
         doc["hotReload"] = {
-            "adapter": summarize_adapter_places(reload_run),
             "reloaded": sorted((reload_run.get("hotReload") or {}).get("reloaded") or []),
             "mods": mod_map(reload_run),
         }
     return doc
+
+
+def select_mods(exp: dict, ids: list[str]) -> None:
+    wanted = set(ids)
+    unknown = wanted - exp["all"]["mods"].keys()
+    if unknown:
+        raise ValueError("no expected results for " + ", ".join(sorted(unknown)))
+    for rows in (exp["all"]["mods"], exp["solo"], exp["hotReload"]["mods"]):
+        for mid in list(rows):
+            if mid not in wanted:
+                del rows[mid]
+    reload = exp["hotReload"]
+    reload["reloaded"] = [mid for mid in reload["reloaded"] if mid in wanted]
+
+
+def summary(run: dict) -> dict:
+    """Allow only counts, release metadata and place names. Never copy a raw report, pattern or log."""
+    diff = run.get("textDiff", {})
+    mods = {}
+    for m in run.get("report", {}).get("mods", []):
+        row = summarize_mod(m)
+        row["places"] = [{key: p[key] for key in ("offset", "route", "function") if key in p}
+                         for p in m.get("places", [])]
+        row["misses"] = [int(x["matchesInOrigText"]) for x in run.get("notFoundDetails", {}).get(m["id"], [])]
+        mods[m["id"]] = row
+    return {"mods": mods, "adapter": summarize_adapter_places(run),
+            "changedBytes": diff.get("changedBytes", 0),
+            "unaccountedBytes": sum(r["bytes"] for r in diff.get("unaccountedRuns", [])),
+            "declarations": len(run.get("kilnInPlace", [])), "crashes": len(run.get("crashes", [])),
+            "reloaded": sorted(run.get("hotReload", {}).get("reloaded", []))}
 
 
 def main() -> int:
@@ -150,7 +188,11 @@ def main() -> int:
     ap.add_argument("results_dir", type=Path, help="Directory holding all.json, solo-*.json, reload.json")
     ap.add_argument("--expected", type=Path, required=True)
     ap.add_argument("--write-expected", action="store_true", help="Write expected file from current results (no diff check)")
+    ap.add_argument("--only", nargs="+", help="Check just these ids in every pass")
+    ap.add_argument("--export", type=Path, help="Write sanitized summaries here")
     args = ap.parse_args()
+    if args.only and args.write_expected:
+        ap.error("a partial run cannot replace the full expectation")
 
     all_path = args.results_dir / "all.json"
     if not all_path.is_file():
@@ -162,7 +204,15 @@ def main() -> int:
         mid = p.stem[len("solo-"):]
         solo_runs[mid] = json.loads(p.read_text())
     reload_path = args.results_dir / "reload.json"
-    reload_run = json.loads(reload_path.read_text()) if reload_path.is_file() else None
+    if not reload_path.is_file():
+        print("FAIL missing reload.json", file=sys.stderr)
+        return 1
+    reload_run = json.loads(reload_path.read_text())
+    runs = {"all": all_run, "reload": reload_run, **{"solo-" + mid: run for mid, run in solo_runs.items()}}
+    for name, run in runs.items():
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", name) or run.get("mode") != name.split("-", 1)[0]:
+            print("FAIL invalid rehearsal pass", file=sys.stderr)
+            return 1
 
     for ln in format_table(all_run):
         print(ln)
@@ -172,14 +222,17 @@ def main() -> int:
 
     if args.write_expected:
         doc = make_expected(all_run, solo_runs, reload_run)
-        args.expected.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
-        print(f"wrote {args.expected}")
-        return 0
-
-    if not args.expected.is_file():
-        print(f"FAIL expected file not found: {args.expected}", file=sys.stderr)
-        return 1
-    exp = json.loads(args.expected.read_text())
+        exp = doc
+        if not solo_runs or sorted(exp["all"]["mods"]) != sorted(solo_runs) or sorted(solo_runs) != exp["hotReload"]["reloaded"]:
+            print("FAIL incomplete rehearsal, cannot update expectations", file=sys.stderr)
+            return 1
+    else:
+        exp = json.loads(args.expected.read_text())
+        if args.only:
+            try:
+                select_mods(exp, args.only)
+            except ValueError as exc:
+                ap.error(str(exc))
     all_diffs: list[str] = []
 
     shared_adapter = exp.get("adapter") or []
@@ -214,6 +267,12 @@ def main() -> int:
         if len(all_diffs) > 30:
             print(f"  ... and {len(all_diffs) - 30} more")
         return 1
+    if args.write_expected:
+        args.expected.write_text(json.dumps(exp, indent=2, sort_keys=True) + "\n")
+        print(f"wrote {args.expected}")
+    if args.export:
+        for name, run in runs.items():
+            (args.export / f"{name}.json").write_text(json.dumps(summary(run), indent=2) + "\n")
     print(f"PASS rehearsal matches {args.expected.name} ({len(solo_runs)} solo, 1 all"
           f"{', 1 hot-reload' if reload_run else ''}; 0 unaccounted .text bytes)")
     return 0

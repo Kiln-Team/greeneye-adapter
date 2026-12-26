@@ -6,10 +6,10 @@
 #   - starts each real client mod alone, all together, and all together with hot reload
 #   - compares route counts, adapter places, crashes, and byte-for-byte .text diffs against tests/rehearsal_expected.json
 #
-# Intended to be invoked through tools/rehearsal_run.sh (or tools/run exec ... --need wine --need xwin --need game-exes --avoid pc --avoid win1).
+# Invoke through tools/rehearsal_run.sh. Its archive is private to this one job.
 set -euo pipefail
 
-if [[ -d /home/jame/Work && ${REHEARSAL_ALLOW_LOCAL:-0} != 1 ]]; then
+if [[ -d /home/jame/Work || -d /mnt/c/Windows ]]; then
     echo "REFUSED: tests/rehearsal.sh must run on a rented machine, never on this PC." >&2
     exit 2
 fi
@@ -23,15 +23,22 @@ t_start=$SECONDS
 tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/ge-rehearsal.XXXXXX")
 export WINEPREFIX=$tmpdir/pfx
 export WINEDEBUG=-all
-export WINEDLLOVERRIDES="mscoree=;mshtml=;winedbg.exe=d"
+export WINEDLLOVERRIDES="xinput1_4=n;mscoree=;mshtml=;winedbg.exe=d"
 unset DISPLAY
 export WAYLAND_DISPLAY=kiln-no-display
 
+# Do not let a crash put a dump outside this job. No Wine process needs the original package.
+ulimit -c 0
+pkg=${KILN_API_BASELINE:?missing rehearsal archive}
+[[ ${pkg##*/} == rehearsal-mods.nupkg ]] || { echo "Unexpected rehearsal archive" >&2; exit 2; }
 cleanup() {
     wineserver -k >/dev/null 2>&1 || true
+    rm -f -- "$pkg"
     rm -rf -- "$tmpdir"
+    [[ ! -e $tmpdir && ! -e $pkg ]] || exit 1
 }
 trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
 
 # 1. Python tools unit tests
 python3 -I "$root/tests/rehearsal_tools_test.py"
@@ -40,7 +47,7 @@ python3 -I "$root/tests/rehearsal_tools_test.py"
 cmake -S "$root" -B "$out/win" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$root/sdk/cmake/clang-cl-xwin.cmake" \
     -DCMAKE_BUILD_TYPE=Release -DGREENEYE_TESTS=ON > "$out/configure.log" 2>&1 || { tail -40 "$out/configure.log"; exit 1; }
-cmake --build "$out/win" --target greeneye-adapter rehearsal rehearsal_kiln_test > "$out/build.log" 2>&1 || {
+cmake --build "$out/win" --target greeneye-adapter rehearsal rehearsal_kiln_test pad_xinput > "$out/build.log" 2>&1 || {
     grep -E "error|FAILED|undefined" "$out/build.log" | head -80
     exit 1
 }
@@ -52,30 +59,30 @@ wine wineboot -i >/dev/null 2>&1 || true
 # 3. Stand-in Kiln unit tests under Wine
 (cd "$out/win/tests" && timeout 60 wine rehearsal_kiln_test.exe)
 
-# 4. Locate client exe, mods directory, and kiln-table.json
-exe=${REHEARSAL_EXE:-/mnt/Dongus/kiln-wave/sfi/out/binaries/client-27410447/enshrouded.exe}
-[[ -f $exe ]] || { echo "FAIL client exe not found: $exe (pass --need game-exes)" >&2; exit 1; }
-
-mods_dir=${REHEARSAL_MODS:-}
-table_json=${REHEARSAL_TABLE:-}
-if [[ -z $mods_dir && -n ${KILN_KEEP:-} && -d $KILN_KEEP/mods ]]; then
-    mods_dir=$KILN_KEEP/mods
-    [[ -n $table_json || ! -f $KILN_KEEP/kiln-table.json ]] || table_json=$KILN_KEEP/kiln-table.json
+# 4. Unpack once. ONLY comes from the packer, never from what happened to start successfully.
+python3 -I -m zipfile -e "$pkg" "$tmpdir/stage"
+rm -f -- "$pkg"
+mods_dir=$tmpdir/stage/mods
+table_json=$tmpdir/stage/kiln-table.json
+exe=$tmpdir/stage/client.bin
+selection=()
+if [[ -f $tmpdir/stage/only.txt ]]; then
+    mapfile -t selected < "$tmpdir/stage/only.txt"
+    selection=(--only "${selected[@]}")
 fi
-if [[ -z $mods_dir && -n ${KILN_API_BASELINE:-} && -f $KILN_API_BASELINE ]]; then
-    mkdir -p "$tmpdir/stage"
-    python3 -I -m zipfile -e "$KILN_API_BASELINE" "$tmpdir/stage"
-    [[ -d $tmpdir/stage/mods ]] && mods_dir=$tmpdir/stage/mods
-    [[ -n $table_json || ! -f $tmpdir/stage/kiln-table.json ]] || table_json=$tmpdir/stage/kiln-table.json
-fi
-[[ -n $mods_dir && -d $mods_dir ]] || { echo "FAIL mods folder not found (set REHEARSAL_MODS or pass via tools/rehearsal_run.sh)" >&2; exit 1; }
-[[ -n $table_json && -f $table_json ]] || { echo "FAIL kiln-table.json not found (set REHEARSAL_TABLE or bundle with mods)" >&2; exit 1; }
+python3 -I - "$exe" "$table_json" <<'VERIFY'
+import hashlib, json, sys
+from pathlib import Path
+if hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest() != json.loads(Path(sys.argv[2]).read_text())["sha256"]:
+    sys.exit("Rehearsal input does not match the build record")
+VERIFY
 
 # 5. Prepare rewritten game exe and rehearsal.dll inside $tmpdir/game (deleted on EXIT)
 game_dir=$tmpdir/game
 mkdir -p "$game_dir"
 python3 -I "$root/tools/rehearsal_exe.py" "$exe" "$game_dir/enshrouded.exe"
-cp "$out/win/tests/rehearsal.dll" "$game_dir/rehearsal.dll"
+rm -- "$exe"
+cp "$out/win/tests/"{rehearsal,xinput1_4}.dll "$game_dir/"
 
 adapter_dll="$out/win/mod/greeneye-adapter/greeneye-adapter.dll"
 [[ -f $adapter_dll ]] || { echo "FAIL built adapter missing: $adapter_dll" >&2; exit 1; }
@@ -92,14 +99,14 @@ run_wine_pass() {
     local w_out
     w_out=$(winepath -w "$out_file")
     local rc=0
-    REHEARSAL_MODE=$mode \
+    (cd "$game_dir" && REHEARSAL_MODE=$mode \
     REHEARSAL_MOD=$mod_id \
     REHEARSAL_GAME_DIR=$w_game \
     REHEARSAL_TABLE=$w_table \
     REHEARSAL_ADAPTER=$w_adapter \
     REHEARSAL_OUT=$w_out \
-        timeout "$lim" wine "$game_dir/enshrouded.exe" || rc=$?
-    if [[ ! -f $out_file ]]; then
+        timeout -k 5 "$lim" wine "$game_dir/enshrouded.exe") >"$tmpdir/wine.log" 2>&1 || rc=$?
+    if [[ $rc != 0 || ! -f $out_file ]]; then
         python3 -I - "$mode" "$mod_id" "$rc" "$out_file" <<'PY'
 import json, sys
 mode, mod_id, rc, out = sys.argv[1:5]
@@ -134,7 +141,7 @@ done
 run_wine_pass all "" "$results_dir/all.json" 120
 
 # 8. Hot-reload pass (all mods together with hotreload.enable)
-if [[ ${REHEARSAL_SKIP_RELOAD:-0} != 1 ]]; then
+{
     rm -rf "$game_dir/greeneye" "$game_dir/kiln"
     mkdir -p "$game_dir/greeneye" "$game_dir/kiln"
     for mp in "${mod_paths[@]}"; do
@@ -142,29 +149,21 @@ if [[ ${REHEARSAL_SKIP_RELOAD:-0} != 1 ]]; then
     done
     : > "$game_dir/greeneye/hotreload.enable"
     run_wine_pass reload "" "$results_dir/reload.json" 120
-fi
+}
 
 # Drop exe and mod copies right away before reporting/exporting JSON summaries.
 wineserver -k >/dev/null 2>&1 || true
 rm -rf "$game_dir" "$tmpdir/stage"
 
-# Export ONLY JSON summaries to KILN_OUT/rehearsal-out (never any DLL or exe).
-if [[ -n ${KILN_OUT:-} ]]; then
-    export_dir=$KILN_OUT/rehearsal-out
-    rm -rf "$export_dir"
-    mkdir -p "$export_dir"
-    cp "$results_dir"/*.json "$export_dir/"
-fi
-
-# 9. Compare against tests/rehearsal_expected.json (or write draft when REHEARSAL_UPDATE_EXPECTED=1)
-rc=0
+# Only the checker writes to the export folder. Full diagnostics stay in the temporary directory.
+export_dir=${KILN_OUT:-$tmpdir}/rehearsal-out
+rm -rf -- "$export_dir"
+mkdir -p "$export_dir"
+expected=$root/tests/rehearsal_expected.json
 if [[ ${REHEARSAL_UPDATE_EXPECTED:-0} == 1 ]]; then
-    out_exp=${KILN_OUT:+$KILN_OUT/rehearsal-out/rehearsal_expected.json}
-    out_exp=${out_exp:-$results_dir/rehearsal_expected.json}
-    python3 -I "$root/tools/rehearsal_check.py" "$results_dir" --expected "$out_exp" --write-expected || rc=$?
-else
-    python3 -I "$root/tools/rehearsal_check.py" "$results_dir" --expected "$root/tests/rehearsal_expected.json" || rc=$?
+    python3 -I "$root/tools/rehearsal_check.py" "$results_dir" --expected "$expected" || echo "Review the changes before adopting the draft."
+    expected=$export_dir/rehearsal_expected.json
+    selection+=(--write-expected)
 fi
-
+python3 -I "$root/tools/rehearsal_check.py" "$results_dir" --expected "$expected" --export "$export_dir" "${selection[@]}"
 echo "rehearsal: total wall $((SECONDS - t_start))s"
-exit "$rc"

@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Packages the newest released client Greeneye mods + kiln-table.json into a temporary archive (never in git/repo)
-# and runs tests/rehearsal.sh on a rented machine via /mnt/Dongus/kiln-wave/tools/run.
+# --send is Mac-only. The runner transports one temporary zip in KILN_API_BASELINE to a Wine job.
+# Pack just this verified client file alongside the selected mods and table. --need game-exes would
+# populate a shared cache for the life of the VM. The job deletes the archive and its private copies.
+# Only numeric summaries and names can come back. Never put any input in the checkout.
 #
-# Usage:
+# ONLY=continue or ONLY="auto-loot,unlock-map-markers" limits the archive and every pass.
 #   bash tools/rehearsal_run.sh [--dirty] [--update-expected] [--result <dir>]
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 wt=$(cd "$here/.." && pwd)
 mods_x=${GREENEYE_MODS_X:-/mnt/Dongus/kiln-wave/greeneye/mods/x}
-kiln_ref=${KILN_REF:-/mnt/Dongus/kiln-wave/dev33/wt/v1-freeze}
+kiln_ref=${KILN_REF:-/mnt/Dongus/kiln-wave/greeneye/wt/kiln-lab}
 game_exe=${GAME_EXE:-/mnt/Dongus/kiln-wave/sfi/out/binaries/client-27410447/enshrouded.exe}
 build_record=${BUILD_RECORD:-$kiln_ref/sigdb/builds/client/189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478.json}
 registry_json=${REGISTRY_JSON:-$kiln_ref/schema/registry/gameFunctions.json}
@@ -36,6 +38,10 @@ done
 [[ -f $build_record ]] || { echo "FAIL build record not found: $build_record" >&2; exit 1; }
 [[ -f $registry_json ]] || { echo "FAIL gameFunctions.json not found: $registry_json" >&2; exit 1; }
 
+if [[ -n ${ONLY:-} && $update_expected == 1 ]]; then
+    echo "Cannot update the full expected list with ONLY set" >&2
+    exit 2
+fi
 stage=$(mktemp -d "${TMPDIR:-/tmp}/ge-rehearsal-pkg.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 
@@ -49,16 +55,19 @@ python3 -I "$wt/tools/rehearsal_table.py" \
 # 2. Pick the newest client/both release of every Greeneye mod under mods/x and pack into a temporary .nupkg zip
 #    (tools/run transports KILN_API_BASELINE=.nupkg directly into the remote job's temp dir without touching git).
 pkg="$stage/rehearsal-mods.nupkg"
-python3 -I - "$mods_x" "$stage/kiln-table.json" "$pkg" <<'PY'
+nice -n 19 python3 -I - "$mods_x" "$stage/kiln-table.json" "$pkg" "$game_exe" "${ONLY:-}" <<'PY'
 import json
 import re
 import sys
 import zipfile
 from pathlib import Path
 
-mods_x = Path(sys.argv[1])
+mods_x = Path(sys.argv[1]).resolve()
 table_path = Path(sys.argv[2])
 pkg_path = Path(sys.argv[3])
+only = set(sys.argv[5].replace(",", " ").split())
+if sys.argv[5] and not only:
+    sys.exit("ONLY needs at least one mod id")
 
 
 def parse_ver(v: str) -> tuple:
@@ -72,19 +81,30 @@ for mj in sorted(mods_x.glob("*/greeneye/*/mod.json")):
     if side not in ("client", "both"):
         continue
     mid = doc.get("id") or mj.parent.name
+    if only and mid not in only:
+        continue
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", mid) or mid != mj.parent.name or mj.resolve() != mj:
+        sys.exit(f"Invalid mod path or id: {mj}")
     ver = doc.get("version", "0")
     key = parse_ver(ver)
     prev = chosen.get(mid)
     if prev is None or key > prev[0]:
         chosen[mid] = (key, ver, mj.parent)
 
+if only - chosen.keys():
+    sys.exit("Unknown client mod(s): " + ", ".join(sorted(only - chosen.keys())))
 print(f"rehearsal_run: packing {len(chosen)} client mod(s):")
 with zipfile.ZipFile(pkg_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as zf:
     zf.write(table_path, "kiln-table.json")
+    zf.write(sys.argv[4], "client.bin")
+    if only:
+        zf.writestr("only.txt", "\n".join(sorted(only)))
     for mid in sorted(chosen):
         _, ver, mdir = chosen[mid]
         print(f"  {mid:26s} {ver:8s} ({mdir.parent.parent.name})")
         for f in sorted(mdir.rglob("*")):
+            if f.is_symlink():
+                sys.exit(f"Refusing link in mod data: {f}")
             if not f.is_file():
                 continue
             rel = f.relative_to(mdir).as_posix()
@@ -96,7 +116,7 @@ PY
 
 run_args=(exec "$wt")
 [[ $dirty == 1 ]] && run_args+=(--dirty)
-run_args+=(--need wine --need xwin --need game-exes --avoid pc --avoid win1)
+run_args+=(--need wine --need xwin)
 if [[ -n $result_dir ]]; then
     mkdir -p "$result_dir"
     run_args+=(--result "KILN_OUT/rehearsal-out:$result_dir")
