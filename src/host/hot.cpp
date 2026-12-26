@@ -2061,7 +2061,10 @@ void PollFromKiln()
         Poll();
         RetireDue();
     } catch (...) {
-        // Never unwind into Kiln's UI or world tick.
+        // Never unwind into Kiln's UI or world tick. /EHa brings hardware faults here too, and what they left locked
+        // stays locked: say so, once, instead of a reload that silently never comes.
+        static std::atomic<bool> said{false};
+        if (!said.exchange(true)) Log("hot reload: a reload failed inside the adapter; restart the game to load new builds");
     }
 }
 

@@ -86,6 +86,8 @@ list of mod IDs for a smaller job. It checks startup and reload against the clie
 
 Kiln hands the mods to the adapter because its `native.json` says `"hosts": ["greeneye"]`; that needs Kiln 1.0.
 `greeneye/hotreload.enable` in the game folder turns hot reload on; a file named `reload` in a mod's folder reloads it.
+After a hot reload Greeneye's Autoloot 1.4.2 collects nothing until the game is restarted: it takes its own earlier code change
+for a changed game. Greeneye Loader's source says the same happens there.
 
 ## Where things are
 

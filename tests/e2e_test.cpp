@@ -448,10 +448,14 @@ static void in_place() {
     std::string said;
     for (const std::string& s : g_in_place) said += s + "; ";
     std::printf("  %s\n", said.c_str());
-    bool all = !g_in_place.empty();
-    for (const std::string& s : g_in_place) all &= s.starts_with("greeneye:air-time playerState[*].");
-    check(all && said.find(".attributes.stamina;") != std::string::npos && said.find(".velocity.x;") != std::string::npos &&
-              said.find(".outsideCountdown;") != std::string::npos,
+    const std::vector<std::string> expected = {
+        "greeneye:air-time localCamera[*].position.x", "greeneye:air-time localCamera[*].position.y",
+        "greeneye:air-time localCamera[*].position.z", "greeneye:air-time playerState[*].airJumpsUsed",
+        "greeneye:air-time playerState[*].attributes.mana", "greeneye:air-time playerState[*].attributes.stamina",
+        "greeneye:air-time playerState[*].outsideCountdown", "greeneye:air-time playerState[*].pendingFallDamage",
+        "greeneye:air-time playerState[*].updraftUsed", "greeneye:air-time playerState[*].velocity.x",
+        "greeneye:air-time playerState[*].velocity.y", "greeneye:air-time playerState[*].velocity.z"};
+    check(g_in_place == expected,
           "what Air Time writes itself is declared as its own");
     size_t lines = 0;
     {
