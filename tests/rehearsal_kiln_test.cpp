@@ -4,6 +4,7 @@
 // (wrap, find_call, wrap_call, linker stub, restore on unsubscribe), kiln.gate (bind_foreign, declare_in_place),
 // kiln.ui, and client pre-tick dispatch.
 #include "rehearsal_kiln.h"
+#include "services/kiln_chat.h"
 
 #include <cstdio>
 #include <cstring>
@@ -453,6 +454,18 @@ int main() {
     hm.size = sizeof hm;
     check(hooks->open_module(o1, ks("kiln-core.dll"), &hm) == KILN_ERR_UNAVAILABLE,
           "open_module refuses kiln-*.dll");
+
+    const auto* chat = static_cast<const KilnChatApi*>(api->service(ks(KILN_CHAT_SERVICE), KILN_CHAT_VERSION));
+    KilnChatHiddenStatus status{};
+    status.size = sizeof status;
+    check(chat && chat->hidden_status && chat->hidden_send && chat->hidden_status(&status) == KILN_OK &&
+              status.client != KILN_CHAT_HIDDEN_WORKS && chat->hidden_send(o1, ks("a"), ks("b")) == KILN_ERR_UNAVAILABLE,
+          "hidden chat exists at boot, without a world or a way to send");
+    uintptr_t target = 0;
+    check(gf->prepare_call && gf->prepare_call(o1, 1, 0, 0, &target) == KILN_OK && target == add_addr,
+          "prepare_call returns the game's address without running it");
+    check(gf->prepare_call && gf->prepare_call(o1, 3, 0, 0, &target) == KILN_GF_ERR_MODE_DENIED,
+          "prepare_call rejects functions without call mode");
 
     // 9. declare_in_place & kiln.ui & tick callback
     check(gate->declare_in_place(o1, ks("playerState[*].attributes.stamina")) == KILN_OK,

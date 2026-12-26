@@ -178,6 +178,7 @@ class RehearsalTableTest(unittest.TestCase):
                 "world/PlayerSys": "0x3000",
                 "world/PlayerSys.NextCall": "0x3050",
             },
+            "constants": {"chat/cmd.tail": "0x321", "chat/cmd.send_chat": 17},
             "features": {
                 "ui.play": True,
                 "disabled.feat": False,
@@ -261,6 +262,7 @@ class RehearsalTableTest(unittest.TestCase):
 
         self.assertEqual(table["sha256"], "a" * 64)
         self.assertEqual(table["symbols"]["ui/PlayState"], 0x1000)
+        self.assertEqual(table["constants"], {"chat/cmd.tail": 801, "chat/cmd.send_chat": 17})
         by_id = {f["id"]: f for f in table["functions"]}
         self.assertEqual(by_id["ui.playStateUi"]["rva"], 0x1000)
         self.assertEqual(by_id["ui.playStateUi"]["state"], 1)  # RESOLVED
@@ -304,6 +306,35 @@ class RehearsalCheckTest(unittest.TestCase):
                 ]
             },
         }
+
+    def test_selection_checks_each_pass(self):
+        exp = {"all": {"mods": {"a": {}, "b": {}}}, "solo": {"a": {}, "b": {}},
+               "hotReload": {"mods": {"a": {}, "b": {}}, "reloaded": ["a", "b"]}}
+        rehearsal_check.select_mods(exp, ["b"])
+        self.assertEqual(list(exp["all"]["mods"]), ["b"])
+        self.assertEqual(list(exp["solo"]), ["b"])
+        self.assertEqual(exp["hotReload"], {"mods": {"b": {}}, "reloaded": ["b"]})
+        with self.assertRaises(ValueError):
+            rehearsal_check.select_mods(exp, ["typo"])
+
+    def test_versions_and_unrecognized_routes(self):
+        run = self._sample_run()
+        expected = rehearsal_check.make_expected(run, {}, None)["all"]
+        run["report"]["mods"][0]["version"] = "2.0.0"
+        self.assertFalse(rehearsal_check.compare_run(run, expected)[0])
+        run = self._sample_run()
+        run["report"]["mods"][0]["places"].append({"route": "unknown"})
+        self.assertFalse(rehearsal_check.compare_run(run, expected)[0])
+
+    def test_export_drops_private_data(self):
+        run = self._sample_run()
+        run["modLogs"] = {"log": "private"}
+        run["report"]["mods"][0]["notFound"] = [{"pattern": "private"}]
+        run["textDiff"]["unaccountedRuns"] = [{"origHex": "private", "liveHex": "private", "bytes": 2}]
+        out = rehearsal_check.summary(run)
+        self.assertNotIn("private", json.dumps(out))
+        self.assertEqual(out["mods"]["sample-mod"]["notFound"], 1)
+        self.assertEqual(out["unaccountedBytes"], 2)
 
     def test_matching_expected_passes(self):
         expected = {
