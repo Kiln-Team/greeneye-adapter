@@ -304,5 +304,95 @@
     "lookup": 2
    }
   }
+ ],
+ "calls": [
+  {
+   "id": "skills.uiLayerBegin",
+   "side": "client"
+  },
+  {
+   "id": "skills.uiLayerEnd",
+   "side": "client"
+  },
+  {
+   "id": "ui.button",
+   "side": "client"
+  },
+  {
+   "id": "ui.childFrame",
+   "side": "client"
+  },
+  {
+   "id": "ui.dispatchCommand",
+   "side": "client"
+  },
+  {
+   "id": "ui.drawImageRef",
+   "side": "client"
+  },
+  {
+   "id": "ui.fancyBox",
+   "side": "client"
+  },
+  {
+   "id": "ui.fillWidget",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameEnd",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameSetSize",
+   "side": "client"
+  },
+  {
+   "id": "ui.image",
+   "side": "client"
+  },
+  {
+   "id": "ui.locaText",
+   "side": "client"
+  },
+  {
+   "id": "ui.nativeTextDraw",
+   "side": "client"
+  },
+  {
+   "id": "ui.nativeTextLine",
+   "side": "client"
+  },
+  {
+   "id": "ui.nineSlice",
+   "side": "client"
+  },
+  {
+   "id": "ui.slider",
+   "side": "client"
+  },
+  {
+   "id": "ui.uiScopeClose",
+   "side": "client"
+  },
+  {
+   "id": "ui.uiScopeOpen",
+   "side": "client"
+  },
+  {
+   "id": "vfx.createInstance",
+   "side": "client"
+  },
+  {
+   "id": "vfx.destroyInstance",
+   "side": "client"
+  },
+  {
+   "id": "vfx.setSettings",
+   "side": "client"
+  },
+  {
+   "id": "vfx.setTransform",
+   "side": "client"
+  }
  ]
 }

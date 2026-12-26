@@ -180,7 +180,7 @@
     },
     {
      "id": "world.entityComponent",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -213,6 +213,10 @@
     {
      "id": "world.queuePush",
      "how": "called"
+    },
+    {
+     "id": "world.teleportLanding",
+     "how": "a call inside it redirected"
     }
    ],
    "kinds": {
@@ -291,6 +295,100 @@
     "call": 1,
     "lookup": 2
    }
+  }
+ ],
+ "calls": [
+  {
+   "id": "queries.voxelRay",
+   "side": "server"
+  },
+  {
+   "id": "skills.uiLayerBegin",
+   "side": "client"
+  },
+  {
+   "id": "skills.uiLayerEnd",
+   "side": "client"
+  },
+  {
+   "id": "ui.childFrame",
+   "side": "client"
+  },
+  {
+   "id": "ui.createDynamicTexture",
+   "side": "client"
+  },
+  {
+   "id": "ui.dispatchCommand",
+   "side": "client"
+  },
+  {
+   "id": "ui.drawImageRef",
+   "side": "client"
+  },
+  {
+   "id": "ui.drawImageSubUv",
+   "side": "client"
+  },
+  {
+   "id": "ui.fillWidget",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameEnd",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameSetSize",
+   "side": "client"
+  },
+  {
+   "id": "ui.locaText",
+   "side": "client"
+  },
+  {
+   "id": "ui.menuEntryMake",
+   "side": "client"
+  },
+  {
+   "id": "ui.nativeTextDraw",
+   "side": "client"
+  },
+  {
+   "id": "ui.nativeTextLine",
+   "side": "client"
+  },
+  {
+   "id": "ui.uiScopeClose",
+   "side": "client"
+  },
+  {
+   "id": "ui.uiScopeOpen",
+   "side": "client"
+  },
+  {
+   "id": "world.currentEntityId",
+   "side": "server"
+  },
+  {
+   "id": "world.entityComponent",
+   "side": "server"
+  },
+  {
+   "id": "world.markWritten",
+   "side": "server"
+  },
+  {
+   "id": "world.notifyTeleport",
+   "side": "server"
+  },
+  {
+   "id": "world.queuePush",
+   "side": "server"
+  },
+  {
+   "id": "world.readOther",
+   "side": "server"
   }
  ]
 }

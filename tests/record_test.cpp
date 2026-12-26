@@ -517,6 +517,55 @@ static void reporting(const char* knowledge_dir) {
           "a named call in the report");
     check(report::line(named).find("1 of 1 place by Kiln name (1 single call)") != std::string::npos, "and in the mod's line");
 
+    // Used functions a mod calls itself: side-filtered from knowledge, recorded, shown in the report and summary line.
+    const json call_knowledge = json::parse(R"([
+        {"id": "caller", "calls": [
+            {"id": "ui.dispatchCommand", "side": "client"},
+            {"id": "queries.voxelRay", "side": "both"},
+            {"id": "world.markWritten", "side": "server"}]},
+        {"id": "fallback", "features": [
+            {"what": "f", "side": "client", "functions": [
+                {"id": "ui.button", "how": "called"},
+                {"id": "ui.playStateUi", "how": "hooked"}]}]}])");
+    check(report::calls_of(call_knowledge, "caller", false) ==
+              std::vector<std::string>{"queries.voxelRay", "ui.dispatchCommand"},
+          "a mod's called functions on the client");
+    check(report::calls_of(call_knowledge, "caller", true) ==
+              std::vector<std::string>{"queries.voxelRay", "world.markWritten"},
+          "and on the server");
+    check(report::calls_of(call_knowledge, "fallback", false) == std::vector<std::string>{"ui.button"} &&
+              report::calls_of(call_knowledge, "fallback", true).empty() &&
+              report::calls_of(call_knowledge, "unknown", false).empty(),
+          "fallback to features' called rows and unknown mod");
+
+    report::forget_used();
+    const uint64_t rev0 = report::used_revision();
+    report::note_used({"air-time", "queries.voxelRay", true, ""});
+    const uint64_t rev1 = report::used_revision();
+    report::note_used({"air-time", "queries.voxelRay", true, ""});  // identical: no revision bump
+    report::note_used({"air-time", "ui.button", false, "internal function (left out of Kiln's log to keep it readable)"});
+    report::note_used({"air-time", "ui.uiScopeClose", false, "Kiln does not allow calling it"});
+    const auto used_snap = report::used_snapshot();
+    check(rev1 > rev0 && report::used_revision() == rev1 + 2 && used_snap.size() == 3, "used functions recorded with revision");
+    const json with_used = report::build(header, {{"air-time", "Air Time", "1.4.0", "started", "", 1, 0}},
+                                         record::snapshot(), knowledge, env, used_snap)["mods"][0];
+    check(with_used.contains("usedFunctions") && with_used["usedFunctions"].size() == 3 &&
+              with_used["usedFunctions"][0]["function"] == "queries.voxelRay" &&
+              with_used["usedFunctions"][0]["bound"] == true && !with_used["usedFunctions"][0].contains("why") &&
+              with_used["usedFunctions"][1]["function"] == "ui.button" &&
+              with_used["usedFunctions"][1]["bound"] == false &&
+              with_used["usedFunctions"][2]["function"] == "ui.uiScopeClose" &&
+              with_used["usedFunctions"][2]["why"] == "Kiln does not allow calling it",
+          "usedFunctions in report JSON");
+    check(report::line(with_used).find("1 of 3 called functions bound") != std::string::npos,
+          "partial bound count in mod's log line");
+    const json all_bound = report::build(header, {{"air-time", "Air Time", "1.4.0", "started", "", 1, 0}},
+                                         record::snapshot(), knowledge, env,
+                                         {{"air-time", "queries.voxelRay", true, ""}})["mods"][0];
+    check(report::line(all_bound).find("1 called function bound") != std::string::npos,
+          "all bound count in mod's log line");
+    report::forget_used();
+
     // The files the DLL carries parse, and the report takes every one of them.
     if (!knowledge_dir) return;
     json all = json::array();
@@ -527,6 +576,11 @@ static void reporting(const char* knowledge_dir) {
         check(all.back().is_object() && all.back()["format"] == 1 && all.back()["features"].size() > 0, "a knowledge file");
     }
     check(all.size() == 12, "twelve knowledge files");
+    check(!report::calls_of(all, "air-time", false).empty() && report::calls_of(all, "air-time", true).empty(),
+          "real air-time calls on client only");
+    const auto mt_srv = report::calls_of(all, "map-teleport", true);
+    check(!mt_srv.empty() && std::find(mt_srv.begin(), mt_srv.end(), "ui.dispatchCommand") == mt_srv.end(),
+          "real map-teleport never calls ui.dispatchCommand on server");
     std::vector<report::Mod> every;
     for (const json& k : all) every.push_back({k["id"], k["name"], k["version"], "started", "", 1, 0});
     const json full = report::build(header, every, record::snapshot(), all, env);

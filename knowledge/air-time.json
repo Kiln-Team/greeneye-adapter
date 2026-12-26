@@ -112,13 +112,22 @@
   {
    "what": "The next flight starts with all your air jumps and updrafts again",
    "side": "both",
+   "fields": [
+    {
+     "ref": "playerState.airJumpsUsed",
+     "how": "writes in place"
+    },
+    {
+     "ref": "playerState.updraftUsed",
+     "how": "writes in place"
+    }
+   ],
    "kinds": {
     "state-write": 1
    },
    "writes": [
     "jump state"
-   ],
-   "own": "Kiln has no field for the jump counter and the updraft flag"
+   ]
   },
   {
    "what": "A longer countdown above the world border",
@@ -180,11 +189,11 @@
     },
     {
      "id": "combat.addToAttribute",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "creatureFlight.writeVelocity",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "players.buttonHeld",
@@ -200,11 +209,11 @@
     },
     {
      "id": "players.writeAttributes",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "players.writeMotion",
-     "how": "used"
+     "how": "called"
     }
    ],
    "fields": [
@@ -364,15 +373,15 @@
     },
     {
      "id": "vfx.destroyInstance",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "vfx.fxMove",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "vfx.setSettings",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -390,47 +399,47 @@
     },
     {
      "id": "ui.bindingRow",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.button",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.createDynamicTexture",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.fancyBox",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.fillWidget",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.hintDivider",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.hintStyleInit",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.image",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.locaText",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.nineSlice",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.slider",
-     "how": "used"
+     "how": "called"
     }
    ],
    "fields": [
@@ -548,7 +557,101 @@
    "draws": true
   }
  ],
+ "calls": [
+  {
+   "id": "combat.addToAttribute",
+   "side": "client"
+  },
+  {
+   "id": "creatureFlight.writeVelocity",
+   "side": "client"
+  },
+  {
+   "id": "players.writeAttributes",
+   "side": "client"
+  },
+  {
+   "id": "players.writeMotion",
+   "side": "client"
+  },
+  {
+   "id": "queries.voxelRay",
+   "side": "client"
+  },
+  {
+   "id": "ui.bindingRow",
+   "side": "client"
+  },
+  {
+   "id": "ui.button",
+   "side": "client"
+  },
+  {
+   "id": "ui.createDynamicTexture",
+   "side": "client"
+  },
+  {
+   "id": "ui.fancyBox",
+   "side": "client"
+  },
+  {
+   "id": "ui.fillWidget",
+   "side": "client"
+  },
+  {
+   "id": "ui.hintDivider",
+   "side": "client"
+  },
+  {
+   "id": "ui.hintStyleInit",
+   "side": "client"
+  },
+  {
+   "id": "ui.image",
+   "side": "client"
+  },
+  {
+   "id": "ui.locaText",
+   "side": "client"
+  },
+  {
+   "id": "ui.nineSlice",
+   "side": "client"
+  },
+  {
+   "id": "ui.slider",
+   "side": "client"
+  },
+  {
+   "id": "vfx.destroyInstance",
+   "side": "client"
+  },
+  {
+   "id": "vfx.fxLookup",
+   "side": "client"
+  },
+  {
+   "id": "vfx.fxMove",
+   "side": "client"
+  },
+  {
+   "id": "vfx.fxPlay",
+   "side": "client"
+  },
+  {
+   "id": "vfx.setSettings",
+   "side": "client"
+  },
+  {
+   "id": "world.physicsRay",
+   "side": "client"
+  }
+ ],
  "inPlace": [
+  {
+   "ref": "playerState[*].airJumpsUsed",
+   "side": "both"
+  },
   {
    "ref": "playerState[*].attributes.mana",
    "side": "both"
@@ -559,6 +662,10 @@
   },
   {
    "ref": "playerState[*].outsideCountdown",
+   "side": "both"
+  },
+  {
+   "ref": "playerState[*].updraftUsed",
    "side": "both"
   },
   {

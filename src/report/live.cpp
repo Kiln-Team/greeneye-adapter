@@ -19,6 +19,7 @@ constexpr DWORD kEvery = 2000;  // ms between looks at the record
 
 Source g_source;
 uint64_t g_revision = 0;
+uint64_t g_used_revision = 0;
 bool g_unwritten = false;                       // the last report did not reach its file: somebody had it open just then
 std::map<std::string, unsigned> g_generations;  // by mod id, as last written
 std::map<std::string, std::string> g_lines;     // by mod id, as last logged
@@ -117,9 +118,10 @@ Header header() {
 
 void write(const std::vector<Mod>& mods) {
     g_revision = record::revision();
+    g_used_revision = used_revision();
     g_generations.clear();
     for (const Mod& m : mods) g_generations[m.id] = m.generation;
-    const nlohmann::json doc = build(header(), mods, record::snapshot(), knowledge(), env());
+    const nlohmann::json doc = build(header(), mods, record::snapshot(), knowledge(), env(), used_snapshot());
     // A path or a text of the mod's that is no UTF-8 must not stop the report.
     const std::string text = doc.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
     const bool failed = !kcompat::write_file_atomic(g_source.file, text);
@@ -135,7 +137,8 @@ void write(const std::vector<Mod>& mods) {
 }
 
 void look() {
-    if (!g_source.reloads && !g_unwritten && record::revision() == g_revision) return;
+    const bool dirty = record::revision() != g_revision || used_revision() != g_used_revision;
+    if (!g_source.reloads && !g_unwritten && !dirty) return;
     const std::vector<Mod> mods = g_source.mods();
     bool reloaded = false;
     for (const Mod& m : mods) {
@@ -144,7 +147,7 @@ void look() {
         reloaded = true;
         if (m.index >= 0) imports::settle(static_cast<size_t>(m.index));  // what its new start left open
     }
-    if (reloaded || g_unwritten || record::revision() != g_revision) write(mods);
+    if (reloaded || g_unwritten || dirty) write(mods);
     if (reloaded && g_source.reloaded) g_source.reloaded();
 }
 

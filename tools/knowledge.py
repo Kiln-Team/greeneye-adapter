@@ -100,6 +100,14 @@ def side_of(rows):
     return sides.pop() if len(sides) == 1 else "both"
 
 
+def intersect_side(a, b):
+    if a == "both":
+        return b
+    if b == "both" or a == b:
+        return a
+    return None
+
+
 class Maker:
     def __init__(self, args):
         import knowledge_features as features
@@ -113,7 +121,9 @@ class Maker:
         self.apart = {i: why for why, ids in getattr(features, "NOT_THE_GAMES", {}).items() for i in ids}
         self.kinds = getattr(features, "KINDS", {})
         self.inside = set(getattr(features, "INSIDE", ()))
+        self.hook_only_also = set(getattr(features, "HOOK_ONLY_ALSO", ()))
         catalog = json.loads((args.kiln / "schema/registry/gameFunctions.json").read_text())
+        self.catalog_by_id = {e["id"]: e for e in catalog["entries"]}
         portions = [json.loads((args.functions / f"portion{n}.json").read_text()) for n in (1, 2, 3)
                     if (args.functions / f"portion{n}.json").is_file()]
         self.portion = [p for part in portions for p in part]
@@ -177,6 +187,7 @@ class Maker:
     def features_of(self, audit, features, fns, shared, seen, where):
         rows = self.rows_of(audit)
         out = []
+        call_sides = {}
         for f in features:
             here = []
             for n in numbers(f.rows):
@@ -195,6 +206,13 @@ class Maker:
                 how = FUNCTION_KINDS.get(row["kind"])
                 for name in found:
                     functions.setdefault((name, INSIDE if row["id"] in self.inside else how), None)
+                    if row["kind"] == "call":
+                        rside = row.get("side") or "both"
+                        gside = (self.catalog_by_id.get(name) or {}).get("side") or "both"
+                        eff = intersect_side(rside, gside)
+                        if eff is None:
+                            fail(f"{where} row {n}: {name} is {gside}-only in Kiln, but audit row says {rside}")
+                        call_sides.setdefault(name, set()).add(eff)
                 if how and not found:
                     unnamed[row["kind"]] = unnamed.get(row["kind"], 0) + 1
             if f.quiet and GAME_KINDS & set(kinds):
@@ -229,13 +247,16 @@ class Maker:
                 rows[n]["_registry"] = True
             entry["_also"], entry["_quiet"], entry["_unnamed"] = f.also, f.quiet, unnamed
             out.append(entry)
-        return out, rows
+        return out, rows, call_sides
 
     def mod(self, mod):
         manifest = json.loads((self.args.ref / mod.manifest).read_text("utf-8-sig"))
         mod_id, name, version = manifest["id"], manifest["name"], str(manifest["version"])
-        seen, all_rows = set(), []
-        features, rows = self.features_of(mod.audit, mod.features, mod.fns, False, seen, mod_id)
+        mod_side = manifest.get("side", "client")
+        seen, all_rows, call_sides = set(), [], {}
+        features, rows, more_calls = self.features_of(mod.audit, mod.features, mod.fns, False, seen, mod_id)
+        for fid, sides in more_calls.items():
+            call_sides.setdefault(fid, set()).update(sides)
         all_rows += rows.values()
         missing = sorted(n for n in rows if (mod.audit, n) not in seen)
         if missing:
@@ -243,15 +264,32 @@ class Maker:
         for audit, (audits, shared_features) in self.features.SHARED.items():
             if mod.audit not in audits:
                 continue
-            more, rows = self.features_of(audit, shared_features, {}, True, seen, f"{mod_id} {audit}")
+            more, rows, more_calls = self.features_of(audit, shared_features, {}, True, seen, f"{mod_id} {audit}")
             missing = sorted(n for n in rows if (audit, n) not in seen)
             if missing:
                 fail(f"{audit}: no feature holds row(s) {missing}")
             features += more
             all_rows += rows.values()
+            for fid, sides in more_calls.items():
+                call_sides.setdefault(fid, set()).update(sides)
         # The new functions the lists say this mod uses that no row named by its address: into the feature that says so.
         named = {x["id"] for f in features for x in f.get("functions", [])}
         rest = sorted(p["id"] for p in self.portion if mod.short and mod.short in (p.get("mods") or []) and p["id"] not in named)
+
+        def add_also(feature, ids):
+            if not ids:
+                return
+            funcs = feature.setdefault("functions", [])
+            for i in ids:
+                entry = self.catalog_by_id.get(i) or {}
+                is_called = "call" in entry.get("modes", []) and (mod.short, i) not in self.hook_only_also
+                funcs.append({"id": i, "how": "called" if is_called else "used"})
+                if is_called:
+                    eff = intersect_side(feature["side"], entry.get("side") or "both")
+                    eff = intersect_side(eff, mod_side) if eff else None
+                    if eff:
+                        call_sides.setdefault(i, set()).add(eff)
+
         for f in features:
             patterns = f.pop("_also", [])
             here = [i for i in rest if any(fnmatch.fnmatchcase(i, p) for p in patterns)]
@@ -259,20 +297,30 @@ class Maker:
                 if "*" not in p:
                     self.known_function(p, f"{mod_id}: {f['what']}")
             if here:
-                f["functions"] = f.get("functions", []) + [{"id": i, "how": "used"} for i in here]
+                add_also(f, here)
                 rest = [i for i in rest if i not in here]
         if rest:
-            features.append({"what": "Other functions of the game it uses (the audit gives no address for them)",
-                             "side": manifest.get("side", "client"), "kinds": {},
-                             "functions": [{"id": i, "how": "used"} for i in rest]})
+            extra = {"what": "Other functions of the game it uses (the audit gives no address for them)",
+                     "side": mod_side, "kinds": {}}
+            add_also(extra, rest)
+            features.append(extra)
         writes = []
         for f in features:
             for w in f.get("writes", []):
                 if not any(x["name"] == w and x["side"] == f["side"] for x in writes):
                     writes.append({"name": w, "side": f["side"]})
         page = {id(f): (f.pop("_quiet", False), f.pop("_unnamed", {})) for f in features}
-        doc = {"format": 1, "id": mod_id, "name": name, "version": version, "side": manifest.get("side", "client"),
+        doc = {"format": 1, "id": mod_id, "name": name, "version": version, "side": mod_side,
                "writes": writes, "features": features}
+        calls = []
+        for fid, sides in sorted(call_sides.items()):
+            combined = "both" if "both" in sides or len(sides) > 1 else next(iter(sides))
+            eff = intersect_side(combined, mod_side)
+            if eff is None:
+                fail(f"{mod_id}: called function {fid} is {combined}-only, but mod is {mod_side}-only")
+            calls.append({"id": fid, "side": eff})
+        if calls:
+            doc["calls"] = calls
         if said := in_place(features, self.instances):
             doc["inPlace"] = said
         if mod.notes:
@@ -320,8 +368,11 @@ class Maker:
             "The mods run as they are. What the adapter changes is how their code gets into the game: a hook a mod asks for "
             "becomes a Kiln hook, so that Kiln mods and Greeneye mods can work on the same function, and a single call a mod "
             "takes over becomes a Kiln wrapper on that call where Kiln has a name for it. Everything else stays the mod's "
-            "own: what it calls in the game, what it writes there and what it draws. Where it writes a value that Kiln's "
-            "registries have, the adapter tells Kiln that the mod writes it itself. Kiln's names below say which part of "
+            "own: what it calls in the game, what it writes there and what it draws. For functions a mod calls itself, the "
+            "adapter tells Kiln's function service that the mod uses them (`prepare_call` for `advanced` and `service` "
+            "functions; `internal` ones are listed in `greeneye-adapter.json` so `kiln.log` stays readable). Where it writes "
+            "a value that Kiln's instance registries have, the adapter tells Kiln that the mod writes it itself "
+            "(`declare_in_place`). Kiln's names below say which part of "
             "the game that is, not that Kiln does it. \"Noted with Kiln\" means that Kiln's Gate lists the changed place and "
             "the mod's name.",
             "",
@@ -342,8 +393,8 @@ class Maker:
             f"| Take over other calls | The calls lead to the mod, as with Greeneye Loader, noted with Kiln "
             f"| {n('redirect')} |",
             f"| Change the game's code themselves | Stays, noted with Kiln | {n('patch')} |",
-            f"| Call the game's functions themselves | Stays; Kiln knows the names for {n('call named')} of the entries "
-            f"| {calls} |",
+            f"| Call the game's functions themselves | Stays; Kiln knows the names for {n('call named')} of the entries and "
+            f"is told the mod uses its advanced and service ones | {calls} |",
             f"| Write the game's data themselves, some of it for one moment only | Stays; {n('write field')} of the entries "
             f"write values that Kiln's registries have too | {writes} |",
             "",
@@ -432,7 +483,7 @@ def itself(f, unnamed):
         words.append("changes the game's code" + (f" in {', '.join(changed)}" if changed else ""))
     if names := f.get("writes", []):
         words.append("writes " + (", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]))
-    called = {x["id"] for x in f.get("functions", []) if x["how"] in ("called", "used")}
+    called = {x["id"] for x in f.get("functions", []) if x["how"] == "called"}
     if called or unnamed.get("call"):
         words.append("uses " + (several(len(called), "function") + " of the game" if called else "functions of the game")
                      + (" and some without a name in Kiln" if called and unnamed.get("call") else ""))

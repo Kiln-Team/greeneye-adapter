@@ -2,11 +2,13 @@
 #include "report.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <mutex>
 #include <set>
+#include <utility>
 
 namespace kgreeneye::report {
 
@@ -19,9 +21,14 @@ using record::Route;
 constexpr int kOriginal = 0, kManaged = 1, kForeign = 2;
 
 constexpr size_t kMaxWrites = 4096;
+constexpr size_t kMaxUsed = 4096;
 
 std::mutex g_writes_mu;
 std::map<uintptr_t, std::vector<uint8_t>> g_writes;  // by address: the bytes before the first write there
+
+std::mutex g_used_mu;
+std::atomic<uint64_t> g_used_rev{0};
+std::map<std::pair<std::string, std::string>, UsedFunction> g_used;  // (mod, function) -> outcome
 
 // The writes that start in [lo, hi).
 using Writes = std::vector<std::pair<uintptr_t, std::vector<uint8_t>>>;
@@ -201,7 +208,8 @@ std::string list(const std::vector<std::string>& items, const char* last) {
     return out;
 }
 
-json mod_row(const Header& header, const Mod& mod, const record::Snapshot& record, const json& knowledge, const Env& env) {
+json mod_row(const Header& header, const Mod& mod, const record::Snapshot& record, const json& knowledge, const Env& env,
+             const std::vector<UsedFunction>& used) {
     json out = {{"id", mod.id}, {"name", mod.name}, {"version", mod.version}, {"status", mod.status}};
     if (!mod.reason.empty()) out["reason"] = mod.reason;
     if (mod.generation) out["generation"] = mod.generation;
@@ -233,6 +241,19 @@ json mod_row(const Header& header, const Mod& mod, const record::Snapshot& recor
     if (!calls.empty()) out["readCalls"] = calls;
     if (!notes.empty()) out["notes"] = std::move(notes);
 
+    std::map<std::string, const UsedFunction*> mod_used;
+    for (const UsedFunction& u : used)
+        if (u.mod == mod.id && !u.function.empty()) mod_used[u.function] = &u;
+    if (!mod_used.empty()) {
+        json rows = json::array();
+        for (const auto& [fn, u] : mod_used) {
+            json row = {{"function", fn}, {"bound", u->bound}};
+            if (!u->why.empty()) row["why"] = u->why;
+            rows.push_back(std::move(row));
+        }
+        out["usedFunctions"] = std::move(rows);
+    }
+
     if (const json* doc = knowledge_of(knowledge, mod.id)) {
         const std::string read = doc->value("version", std::string());
         out["readVersion"] = read;
@@ -258,10 +279,43 @@ void forget_writes() {
     g_writes.clear();
 }
 
+void note_used(const UsedFunction& u) {
+    if (u.mod.empty() || u.function.empty()) return;
+    try {
+        std::lock_guard lock(g_used_mu);
+        const auto key = std::make_pair(u.mod, u.function);
+        auto it = g_used.find(key);
+        if (it != g_used.end()) {
+            if (it->second.bound == u.bound && it->second.why == u.why) return;
+            it->second = u;
+        } else {
+            if (g_used.size() >= kMaxUsed) return;
+            g_used.emplace(key, u);
+        }
+        g_used_rev.fetch_add(1, std::memory_order_release);
+    } catch (...) {
+    }
+}
+
+void forget_used() {
+    std::lock_guard lock(g_used_mu);
+    g_used.clear();
+}
+
+uint64_t used_revision() { return g_used_rev.load(std::memory_order_acquire); }
+
+std::vector<UsedFunction> used_snapshot() {
+    std::lock_guard lock(g_used_mu);
+    std::vector<UsedFunction> out;
+    out.reserve(g_used.size());
+    for (const auto& [_, u] : g_used) out.push_back(u);
+    return out;
+}
+
 json build(const Header& header, const std::vector<Mod>& mods, const record::Snapshot& record, const json& knowledge,
-           const Env& env) {
+           const Env& env, const std::vector<UsedFunction>& used) {
     json rows = json::array();
-    for (const Mod& mod : mods) rows.push_back(mod_row(header, mod, record, knowledge, env));
+    for (const Mod& mod : mods) rows.push_back(mod_row(header, mod, record, knowledge, env, used));
     json doc = {{"format", 1},
                 {"adapter", header.adapter},
                 {"kiln", header.kiln},
@@ -272,6 +326,27 @@ json build(const Header& header, const std::vector<Mod>& mods, const record::Sna
                 {"mods", std::move(rows)}};
     if (record.dropped) doc["notKept"] = record.dropped;
     return doc;
+}
+
+std::vector<std::string> calls_of(const json& knowledge, const std::string& id, bool server) {
+    const json* doc = knowledge_of(knowledge, id);
+    if (!doc) return {};
+    std::set<std::string> out;
+    if (doc->contains("calls") && (*doc)["calls"].is_array()) {
+        for (const json& x : (*doc)["calls"]) {
+            if (!x.is_object() || !on_side(x, server)) continue;
+            if (std::string fn = x.value("id", std::string()); !fn.empty()) out.insert(std::move(fn));
+        }
+    } else {
+        for (const json& f : doc->value("features", json::array())) {
+            if (!f.is_object() || !on_side(f, server)) continue;
+            for (const json& fn : f.value("functions", json::array())) {
+                if (!fn.is_object() || fn.value("how", std::string()) != "called") continue;
+                if (std::string fid = fn.value("id", std::string()); !fid.empty()) out.insert(std::move(fid));
+            }
+        }
+    }
+    return std::vector<std::string>(out.begin(), out.end());
 }
 
 std::vector<std::string> in_place(const json& knowledge, const std::string& id, bool server) {
@@ -318,6 +393,13 @@ std::string line(const json& mod) {
     if (const size_t n = mod.value("codeChanges", json::array()).size())
         text += "; " + std::to_string(n) + (n == 1 ? " code patch" : " code patches");
     if (refused) text += "; " + std::to_string(refused) + " refused";
+    if (const json used = mod.value("usedFunctions", json::array()); !used.empty()) {
+        size_t bound = 0;
+        for (const json& u : used) bound += u.value("bound", false);
+        text += "; " + (bound == used.size() ? count(used.size(), "called function")
+                                             : std::to_string(bound) + " of " + count(used.size(), "called function")) +
+                " bound";
+    }
     if (std::vector<std::string> names = mod.value("writes", std::vector<std::string>()); !names.empty())
         text += (mod.value("sameVersion", false) ? "; writes " : "; version " + mod.value("readVersion", std::string()) + " writes ") +
                 list(names, " and ") + " itself";
