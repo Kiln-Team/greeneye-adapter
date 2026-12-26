@@ -92,6 +92,7 @@
 #include "bridge.h"
 #include "greeneye_internal.h"
 #include "../imports/hook.h"
+#include "../input/pad.h"
 #include "kiln/callgraph.h"
 #include "kiln/module_start.h"
 #include "kiln/names.h"
@@ -167,6 +168,9 @@ struct Slot {
     uint8_t* reached = nullptr;    // the function reached here: the target, or what the call calls; null: not one
     std::string module, modulePath; // the other DLL the target is in: file name and full path
     std::string source;            // the words of the note on Greeneye's own patch here
+    int padSlot = -1;              // src/input/pad.h: >= 0 when this XInput hook is wrapped for capture
+    void* padNext = nullptr;       // the original wrapper handed to the mod (AdapterOriginal<padSlot>)
+    void* padPending = nullptr;    // the mod's own detour waiting for Swap (null: reload dropped the hook)
 };
 
 int g_side = 0;
@@ -404,6 +408,8 @@ Slot* OwnSlot(Generation* g, uint8_t* target)
 // Frees what a slot allocated (a staged slot that is dropped, or one that failed to prepare).
 void FreeSlot(Slot& s)
 {
+    if (s.padSlot >= 0 && kgreeneye::input::g_pad_hook.release)
+        kgreeneye::input::g_pad_hook.release(s.padSlot);
     for (uint8_t* p : {s.thunk, s.trampoline, s.stub})
         if (p)
             VirtualFree(p, 0, MEM_RELEASE);
@@ -794,6 +800,10 @@ void* Place(std::unique_ptr<Slot> s)
     if (s->writeLength && !Copy(s->beforeWrite, s->writeAt, s->writeLength))
         return Refuse(s.get());
     void* base = s->base;
+    if (s->padSlot >= 0 && kgreeneye::input::g_pad_hook.bind_next) {
+        kgreeneye::input::g_pad_hook.bind_next(s->padSlot, s->base);
+        base = s->padNext;
+    }
     AcquireSRWLockExclusive(&g_slotsLock);
     g_slots.push_back(std::move(s));
     ReleaseSRWLockExclusive(&g_slotsLock);
@@ -809,6 +819,12 @@ void* TryHook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size
     if (code == target && codeSize == n)
         code = nullptr, codeSize = 0; // the function's own bytes, as the mods often pass them: no prologue of its own
     if (Slot* s = OwnSlot(g, target)) { // a reload: same place, new detour
+        if (s->padSlot >= 0 && kgreeneye::input::g_pad_hook.detour_of) {
+            s->padPending = detour;
+            s->pending = kgreeneye::input::g_pad_hook.detour_of(s->padSlot);
+            s->boundBy = g;
+            return s->padNext;
+        }
         s->pending = detour;
         s->boundBy = g;
         return s->base;
@@ -816,6 +832,17 @@ void* TryHook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size
     why = "the hook could not be made";
     auto s = NewSlot(g, target, n, detour);
     if (!s) return Refuse(nullptr);
+    if (g_side == kGreeneyeClient && kgreeneye::input::g_pad_hook.claim) {
+        void* wrappedDetour = nullptr;
+        void* wrappedNext = nullptr;
+        const int pad = kgreeneye::input::g_pad_hook.claim(target, &wrappedDetour, &wrappedNext);
+        if (pad >= 0) {
+            s->padSlot = pad;
+            s->padNext = wrappedNext;
+            s->padPending = detour;
+            s->pending = wrappedDetour;
+        }
+    }
     bool refused = false;
     place::Spot spot;
     const char* not_kiln = g_chain ? KilnSpot(*s, g->module, code, codeSize, spot) : "Kiln's hooks are not available";
@@ -1383,9 +1410,12 @@ void Swap(Generation* g)
 {
     Generation* previous = g->mod->active.exchange(g);
     for (auto& s : g_slots)
-        if (s->owner == g->mod)
+        if (s->owner == g->mod) {
+            if (s->padSlot >= 0 && kgreeneye::input::g_pad_hook.activate)
+                kgreeneye::input::g_pad_hook.activate(s->padSlot, s->padPending);
             // kiln-game-value: not a game value: the destination cell of Greeneye's own thunk (see the top of this file)
             InterlockedExchangePointer(reinterpret_cast<void* volatile*>(s->thunk + 16), s->pending);
+        }
     if (previous && previous != g)
         g_retiring.push(previous, true);
 }
@@ -1468,8 +1498,10 @@ void Activate(Generation* g, std::string& outcome)
         return;
     }
     for (auto& s : g_slots)
-        if (s->owner == &mod)
+        if (s->owner == &mod) {
             s->pending = s->base; // a hook the new generation does not take passes through
+            s->padPending = nullptr;
+        }
     g_staging = g;
     g_stagingFailed = false;
     DWORD fault = 0;
