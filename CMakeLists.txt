@@ -15,8 +15,10 @@ kiln_plugin(greeneye-adapter
     src/record.cpp
     src/chat/lines.cpp
     src/host/hot.cpp
+    src/input/keys.cpp
     src/input/pad.cpp
     src/input/state.cpp
+    src/input/window.cpp
     src/kiln/callgraph.cpp
     src/kiln/module_start.cpp
     src/kiln/names.cpp
