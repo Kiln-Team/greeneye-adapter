@@ -12,7 +12,7 @@
 // (FindMod/loader/main.cpp, HOTLOADING.md), extended to several mods.
 //
 // Hooks: a mod calls host->hook / host->redirectCall while it starts. The loader patches the
-// target once, to jump to a small thunk ("jmp [rip+10]"; destination at thunk + 16), and points
+// target once, to jump to a small thunk (one jump through an aligned pointer), and points
 // the thunk at the mod's detour. A reload starts the new generation of the mod against the same
 // targets and then swaps every thunk of that mod at once (an aligned pointer store). Patched
 // bytes stay as they are. Another mod's jump already at a target (our mods' "mov rax, imm64;
@@ -70,6 +70,7 @@
 // Kiln callback of the very generation it retires. The Gate sub-owner the hook sites' jumps are recorded under
 // (plugin.cpp) is the mod's for the life of the process, as the jumps are.
 #include <windows.h>
+#include <intrin.h>
 #include <share.h>
 #include <tlhelp32.h>
 #include <algorithm>
@@ -101,6 +102,8 @@
 #include "record.h"
 #include "rare_byte.h"
 #include "start_notes.h"
+
+extern "C" unsigned long _tls_index; // Windows loader's index of this module's static TLS
 
 using kgreeneye::Log;
 using kgreeneye::Narrow;
@@ -148,6 +151,8 @@ struct Slot {
     bool call = false;      // a redirected "call rel32", not a function start
     uint8_t* thunk = nullptr;
     void* base = nullptr;   // what to call on: trampoline, previous jump target or callee
+    Slot* firstCall = nullptr; // redirects of one callee share the first slot's original (CallThunk)
+    size_t choice = 0;         // index of this slot's own continuation
     void* pending = nullptr;
     Generation* boundBy = nullptr; // the generation that last bound it (one mod may hook a place twice)
     // The patch: write[0, writeLength) goes to writeAt. None for a second hook of a staged place.
@@ -379,19 +384,92 @@ bool ReadKilnCode(std::vector<uint8_t>& out, std::string& why)
 
 // --- hooks ------------------------------------------------------------------------------------
 
-uint8_t* NewThunk(void* destination, const uint8_t* near_)
+// Kiln writes the continuation here before the entry is reachable. Swap replaces just this
+// aligned pointer. The longer entry for redirected calls ends at the same cell.
+constexpr size_t kDestination = 32;
+constexpr size_t kOriginal = 48;
+constexpr size_t kThunkBytes = kOriginal + 40;
+
+void** Destination(const Slot& s) { return reinterpret_cast<void**>(s.thunk + kDestination); }
+void* Original(const Slot& s) { return s.firstCall ? s.firstCall->thunk + kOriginal : s.base; }
+
+// A mod may keep just one answer for all calls of the same function. Give it the same
+// callable from the first redirect on. On entry remember which continuation to take in
+// this thread. A nested call of a sister site can leave its choice behind: the callee is
+// the same, but a wrapper on only one of the calls can then be missed or run instead.
+// No call, stack use or register save in front of a detour that reads its caller's registers.
+//
+// Offsets are in bytes from the first continuation. Zero-initialized TLS therefore also
+// works for a mod thread that calls the original without ever entering a detour. Indices
+// are never reused, even after a declined start (its threads can keep the original).
+constexpr size_t kChoices = 4096;
+void* g_choices[kChoices]{};
+thread_local uint32_t t_choice[kChoices]{};
+size_t g_choiceCount = 0; // starts are serialized
+
+void GroupCall(Slot& s)
 {
-    // jmp [rip+10]; ...; destination at +16. Near the target when a rel32 must reach it.
-    auto* t = near_ ? jumppatch::AllocNear(near_, 32)
-                    : static_cast<uint8_t*>(VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-    if (!t)
-        return nullptr;
-    t[0] = 0xFF;
-    t[1] = 0x25;
-    int32_t displacement = 10;
-    memcpy(t + 2, &displacement, 4);
-    memcpy(t + 16, &destination, 8);
-    FlushInstructionCache(GetCurrentProcess(), t, 32);
+    if (!s.reached || g_choiceCount == kChoices) return; // keep the site's ordinary continuation
+    Slot* first = &s;
+    for (const auto& other : g_slots) {
+        if (other->owner != s.owner || !other->call || other->reached != s.reached) continue;
+        // Redirecting the very same call again chains onto the earlier redirect. Sharing
+        // its original would send the earlier detour back into itself.
+        if (other->target == s.target) return;
+        if (other->firstCall) first = other->firstCall;
+    }
+    s.firstCall = first;
+    s.choice = g_choiceCount++;
+    g_choices[s.choice] = s.reached; // safe even if a staged Kiln entry is reached during placement
+}
+
+// The two snippets use only rax. Access static TLS exactly as clang-cl does on Windows x64:
+// gs:[58h] is the TLS vector, indexed by the loader. Take the offset within our own block
+// from the linked variable, so this works in the DLL as well as in the test executable.
+void CallThunk(uint8_t* t, const Slot& s)
+{
+    const size_t first = s.firstCall->choice;
+    const auto* blocks = reinterpret_cast<const uintptr_t*>(__readgsqword(0x58));
+    const uint32_t module = _tls_index * sizeof(void*);
+    const auto offset = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&t_choice[first]) - blocks[_tls_index]);
+    const auto choice = static_cast<uint32_t>((s.choice - first) * sizeof(void*));
+    const uint8_t tls[] = {0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0, 0, 0,  // mov rax, gs:[58h]
+                           0x48, 0x8B, 0x80};                           // mov rax, [rax+module]
+    const uint8_t entry[] = {0xC7, 0x80, 0, 0, 0, 0, 0, 0, 0, 0,        // mov dword [rax+offset], choice
+                             0xFF, 0x25, 0, 0, 0, 0};                   // jmp [rip] (destination)
+    memcpy(t, tls, sizeof tls);
+    memcpy(t + 12, &module, 4);
+    memcpy(t + 16, entry, sizeof entry);
+    memcpy(t + 18, &offset, 4);
+    memcpy(t + 22, &choice, 4);
+    if (s.firstCall != &s) return;
+
+    uint8_t* original = t + kOriginal;
+    const uint8_t tail[] = {0x8B, 0x80, 0, 0, 0, 0,                     // mov eax, [rax+offset]
+                            0x48, 0x03, 0x05, 3, 0, 0, 0,              // add rax, [rip+3] (first cell)
+                            0xFF, 0x20};                                // jmp [rax]
+    void** cells = &g_choices[first];
+    memcpy(original, t, 16);
+    memcpy(original + 16, tail, sizeof tail);
+    memcpy(original + 18, &offset, 4);
+    memcpy(original + 32, &cells, sizeof cells);
+}
+
+uint8_t* NewThunk(void* destination, const uint8_t* near_, const Slot* slot = nullptr)
+{
+    auto* t = near_ ? jumppatch::AllocNear(near_, kThunkBytes)
+                    : static_cast<uint8_t*>(VirtualAlloc(nullptr, kThunkBytes, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    if (!t) return nullptr;
+    if (slot && slot->firstCall) {
+        CallThunk(t, *slot);
+    } else {
+        t[0] = 0xFF;
+        t[1] = 0x25;
+        int32_t displacement = kDestination - 6;
+        memcpy(t + 2, &displacement, 4);
+    }
+    memcpy(t + kDestination, &destination, sizeof destination);
+    FlushInstructionCache(GetCurrentProcess(), t, kThunkBytes);
     return t;
 }
 
@@ -631,14 +709,14 @@ const char* KilnSpot(Slot& s, HMODULE mod, const uint8_t* code, size_t codeSize,
 }
 
 // Makes s one of Kiln's hooks on spot: its thunk is the entry and gets the continuation (written by Kiln before the hook is
-// reachable) as its destination, which is also what the mod gets as its original. False: s.why says why Kiln took none, and
+// reachable) as its destination. False: s.why says why Kiln took none, and
 // with *refused the hook is refused (the mod's Kiln owner was revoked).
 bool ChainHook(Slot& s, const place::Spot& spot, bool* refused)
 {
     // the destination is replaced by the continuation before the hook can be reached
-    s.thunk = NewThunk(reinterpret_cast<void*>(spot.target), nullptr);
+    s.thunk = NewThunk(reinterpret_cast<void*>(spot.target), nullptr, &s);
     if (!s.thunk) return *refused = true, s.why = "no memory for a thunk", false;
-    const KilnResult rc = g_chain->place(s.owner->info.id, spot, s.thunk, reinterpret_cast<void**>(s.thunk + 16), &s.link);
+    const KilnResult rc = g_chain->place(s.owner->info.id, spot, s.thunk, Destination(s), &s.link);
     s.why = s.link.why;
     if (rc != KILN_OK) {
         s.thunk = nullptr; // never freed: a hook that failed late may have been reachable, with a thread in it
@@ -647,7 +725,7 @@ bool ChainHook(Slot& s, const place::Spot& spot, bool* refused)
     }
     s.chained = true;
     // kiln-game-value: not a game value: the destination cell of Greeneye's own thunk (see the top of this file)
-    s.base = *reinterpret_cast<void**>(s.thunk + 16);
+    s.base = *Destination(s);
     return true;
 }
 
@@ -799,7 +877,8 @@ void* Place(std::unique_ptr<Slot> s)
     s->staged = true;
     if (s->writeLength && !Copy(s->beforeWrite, s->writeAt, s->writeLength))
         return Refuse(s.get());
-    void* base = s->base;
+    if (s->firstCall) InterlockedExchangePointer(&g_choices[s->choice], s->base);
+    void* base = Original(*s);
     if (s->padSlot >= 0 && kgreeneye::input::g_pad_hook.bind_next) {
         kgreeneye::input::g_pad_hook.bind_next(s->padSlot, s->base);
         base = s->padNext;
@@ -932,13 +1011,14 @@ void* TryRedirect(uint8_t* call, void* detour, std::string& why)
     if (Slot* s = OwnSlot(g, call)) {
         s->pending = detour;
         s->boundBy = g;
-        return s->base;
+        return Original(*s);
     }
     why = "the call could not be redirected";
     auto s = NewSlot(g, call, 5, detour);
     if (!s) return Refuse(nullptr);
     s->call = true;
     s->reached = CalleeOf(call);
+    GroupCall(*s);
     Slot* first = StagedAt(call, true); // this generation redirects a new call twice
     bool refused = false;
     if (!first) {
@@ -958,7 +1038,7 @@ void* TryRedirect(uint8_t* call, void* detour, std::string& why)
     if (first) s->why = first->why;
     s->source = "greeneye: call of " + Where(s->reached);
     s->base = first ? first->lead : jumppatch::CallTarget(call);
-    s->thunk = NewThunk(s->base, call); // the call's rel32 must reach it
+    s->thunk = NewThunk(s->base, call, s.get()); // the call's rel32 must reach it
     if (!s->thunk)
         return Refuse(s.get());
     if (first) {
@@ -1442,7 +1522,7 @@ void Swap(Generation* g)
             if (s->padSlot >= 0 && kgreeneye::input::g_pad_hook.activate)
                 kgreeneye::input::g_pad_hook.activate(s->padSlot, s->padPending);
             // kiln-game-value: not a game value: the destination cell of Greeneye's own thunk (see the top of this file)
-            InterlockedExchangePointer(reinterpret_cast<void* volatile*>(s->thunk + 16), s->pending);
+            InterlockedExchangePointer(Destination(*s), s->pending);
         }
     if (previous && previous != g)
         g_retiring.push(previous, true);
