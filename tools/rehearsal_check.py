@@ -49,6 +49,11 @@ def compare_run(run: dict, expected: dict) -> tuple[bool, list[str]]:
     for decl in run.get("kilnInPlace", []):
         if decl["rc"]:
             diffs.append(f"[{mode}] rejected declaration {decl['ref']} ({decl['rc']})")
+    if "fields" in expected:
+        wanted = {(f"greeneye:{mid}", ref) for mid in expected["mods"] for ref in expected["fields"].get(mid, [])}
+        got = {(d["owner"], d["ref"]) for d in run.get("kilnInPlace", [])}
+        if wanted != got:
+            diffs.append(f"[{mode}] in-place declarations missing {sorted(wanted - got)}, extra {sorted(got - wanted)}")
     unacc = (run.get("textDiff") or {}).get("unaccountedRuns") or []
     if unacc:
         sample = ", ".join(f"{u.get('rva')}({u.get('bytes')}B)" for u in unacc[:5])
@@ -77,10 +82,15 @@ def compare_run(run: dict, expected: dict) -> tuple[bool, list[str]]:
             continue
         if "version" in e and a["version"] != e["version"]:
             diffs.append(f"[{mode}] {mid}: version {a['version']} != expected {e['version']}")
-        if a["status"] != e.get("status", "started"):
+        if a["status"] != "started":
+            diffs.append(f"[{mode}] {mid}: failed to start ({a['status']})")
+        elif a["status"] != e.get("status", "started"):
             diffs.append(f"[{mode}] {mid}: status {a['status']!r} != expected {e.get('status')!r}")
         e_routes = e.get("routes") or {}
         for r in sorted(set(ROUTES) | a["routes"].keys() | e_routes.keys()):
+            if r not in ROUTES:
+                diffs.append(f"[{mode}] {mid}: unrecognized route")
+                continue
             av, ev = a["routes"].get(r, 0), e_routes.get(r, 0)
             if av != ev:
                 diffs.append(f"[{mode}] {mid}: route '{r}' {av} != expected {ev}")
@@ -221,9 +231,10 @@ def main() -> int:
           f"{len(td.get('unaccountedRuns') or [])} unaccounted")
 
     if args.write_expected:
-        doc = make_expected(all_run, solo_runs, reload_run)
-        exp = doc
-        if not solo_runs or sorted(exp["all"]["mods"]) != sorted(solo_runs) or sorted(solo_runs) != exp["hotReload"]["reloaded"]:
+        exp = make_expected(all_run, solo_runs, reload_run)
+        ids = sorted(solo_runs)
+        if (not ids or sorted(exp["all"]["mods"]) != ids or sorted(exp["hotReload"]["mods"]) != ids
+                or exp["hotReload"]["reloaded"] != ids or not exp["adapter"]):
             print("FAIL incomplete rehearsal, cannot update expectations", file=sys.stderr)
             return 1
     else:
@@ -235,10 +246,16 @@ def main() -> int:
                 ap.error(str(exc))
     all_diffs: list[str] = []
 
+    # Compare with the same checked-in knowledge the DLL embeds, independently of what Gate accepted.
+    fields = {}
+    for path in (Path(__file__).resolve().parents[1] / "knowledge").glob("*.json"):
+        mod = json.loads(path.read_text())
+        fields[mod["id"]] = [x["ref"] for x in mod.get("inPlace", []) if x["side"] in ("client", "both")]
+
     shared_adapter = exp.get("adapter") or []
-    all_exp = dict(exp.get("all") or {})
+    all_exp = dict(exp["all"], fields=fields)
     all_exp.setdefault("adapter", shared_adapter)
-    ok, diffs = compare_run(all_run, all_exp)
+    _, diffs = compare_run(all_run, all_exp)
     all_diffs.extend(diffs)
 
     exp_solo = exp.get("solo") or {}
@@ -246,14 +263,15 @@ def main() -> int:
         if mid not in solo_runs:
             all_diffs.append(f"[solo:{mid}] missing run")
             continue
-        solo_exp = {"mods": {mid: exp_solo[mid]} if mid in exp_solo else {}, "adapter": shared_adapter}
-        ok_s, diffs_s = compare_run(solo_runs[mid], solo_exp)
+        solo_exp = {"mods": {mid: exp_solo[mid]} if mid in exp_solo else {},
+                    "adapter": shared_adapter, "fields": fields}
+        _, diffs_s = compare_run(solo_runs[mid], solo_exp)
         all_diffs.extend(diffs_s)
 
     if reload_run and "hotReload" in exp:
-        rel_exp = dict(exp["hotReload"])
+        rel_exp = dict(exp["hotReload"], fields=fields)
         rel_exp.setdefault("adapter", shared_adapter)
-        ok_r, diffs_r = compare_run(reload_run, rel_exp)
+        _, diffs_r = compare_run(reload_run, rel_exp)
         all_diffs.extend(diffs_r)
         got_rel = sorted((reload_run.get("hotReload") or {}).get("reloaded") or [])
         want_rel = sorted(exp["hotReload"].get("reloaded") or [])

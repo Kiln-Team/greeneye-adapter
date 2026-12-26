@@ -326,6 +326,22 @@ class RehearsalCheckTest(unittest.TestCase):
         run["report"]["mods"][0]["places"].append({"route": "unknown"})
         self.assertFalse(rehearsal_check.compare_run(run, expected)[0])
 
+    def test_declarations_belong_to_each_started_mod(self):
+        run = self._sample_run()
+        expected = rehearsal_check.make_expected(run, {}, None)["all"]
+        expected["fields"] = {"sample-mod": ["sample[*].value"]}
+        self.assertFalse(rehearsal_check.compare_run(run, expected)[0])
+        run["kilnInPlace"] = [{"owner": "greeneye:other", "ref": "sample[*].value", "rc": 0}]
+        self.assertFalse(rehearsal_check.compare_run(run, expected)[0])
+        run["kilnInPlace"][0]["owner"] = "greeneye:sample-mod"
+        self.assertTrue(rehearsal_check.compare_run(run, expected)[0])
+        run["kilnInPlace"][0]["rc"] = 1
+        self.assertFalse(rehearsal_check.compare_run(run, expected)[0])
+
+    def test_failed_start_cannot_become_the_expected_result(self):
+        run = self._sample_run(status="failed")
+        self.assertFalse(rehearsal_check.compare_run(run, rehearsal_check.make_expected(run, {}, None)["all"])[0])
+
     def test_export_drops_private_data(self):
         run = self._sample_run()
         run["modLogs"] = {"log": "private"}

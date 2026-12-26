@@ -1581,12 +1581,8 @@ KilnResult KILN_CALL g_bind_foreign(KilnOwner host, KilnStr loader, KilnStr pack
 }
 
 std::string normalize_in_place_ref(const std::string& ref) {
-    // Turn "playerState[c:...].foo" or "playerState.foo" into "playerState[*].foo" for schema lookup.
-    const size_t lb = ref.find('[');
-    const size_t rb = ref.find(']');
-    if (lb != std::string::npos && rb != std::string::npos && rb > lb) {
-        return ref.substr(0, lb) + "[*]" + ref.substr(rb + 1);
-    }
+    // The adapter declares bare fields or wildcards. Do not collapse arbitrary keys into a valid wildcard.
+    if (ref.find('[') != std::string::npos) return ref;
     const size_t dot = ref.find('.');
     if (dot != std::string::npos) return ref.substr(0, dot) + "[*]" + ref.substr(dot);
     return ref;

@@ -472,6 +472,8 @@ int main() {
           "declare_in_place accepts known instance field");
     check(gate->declare_in_place(o1, ks("playerState[*].velocity.z")) == KILN_ERR_NOT_FOUND,
           "declare_in_place refuses unknown field");
+    check(gate->declare_in_place(o1, ks("playerState[].attributes.stamina")) != KILN_OK,
+          "declare_in_place refuses a malformed key on a known field");
     KilnUiStatus uis{};
     uis.size = sizeof uis;
     check(ui->status(&uis) == KILN_OK && uis.capturing == 0 && !ui->mod_keys_blocked(),
