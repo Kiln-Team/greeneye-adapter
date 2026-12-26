@@ -1,0 +1,53 @@
+name: Problem
+description: One of Greeneye's mods doesn't work as it should with the adapter.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead. A picture or a short clip helps a lot.
+    validations:
+      required: true
+  - type: input
+    id: mod
+    attributes:
+      label: Which mod, which version
+      placeholder: Town Portals 2.0.14
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Adapter and Kiln
+      description: Both versions are in kiln/logs/kiln.log.
+      placeholder: Greeneye Adapter 0.1.0, Kiln 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: elsewhere
+    attributes:
+      label: Does the same thing happen without the adapter?
+      description: With Greeneye Loader, or with Kiln's own host for these mods. This tells us whose fault it is.
+      options:
+        - "No, only with the adapter"
+        - "Yes, also without it"
+        - I haven't tried
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it happens
+      options:
+        - Single player
+        - Co-op, as the host
+        - Co-op, as a guest
+        - Dedicated server
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The adapter's report
+      description: Attach `kiln/state/greeneye-adapter.json` and `kiln/logs/greeneye-loader.log` (drag the files here). Check them for anything you would rather not share.

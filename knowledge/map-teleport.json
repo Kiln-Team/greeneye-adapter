@@ -207,7 +207,7 @@
    "own": "Kiln has no call that starts a player's teleport"
   },
   {
-   "what": "You arrive on solid ground, and the first trip plays a prank",
+   "what": "You arrive on solid ground",
    "side": "both",
    "functions": [
     {

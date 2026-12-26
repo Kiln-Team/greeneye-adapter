@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and help
+    url: https://discord.gg/7pjr8SMTfU
+    about: Questions about the adapter or Kiln? Ask on the Kiln Discord.
+  - name: A wish for one of the mods
+    url: https://github.com/Greeneye0
+    about: The mods are Greeneye's. Wishes for what a mod does belong on that mod's own page.

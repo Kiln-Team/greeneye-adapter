@@ -7,7 +7,7 @@ The adapter asks Kiln to install hooks and wrap named calls. This lets several m
 
 For each started mod the adapter uses a list of functions found in its source. It asks Kiln to prepare `advanced` and `service` functions on the appropriate tick (`prepare_call`). The report lists `internal` functions without logging them to Kiln. When the mod writes an instance field directly, the adapter declares that field to Kiln (`declare_in_place`). A declaration describes a possible write.
 
-Kiln can send hidden chat lines that reach the server unchanged. The mod still handles the replies. See the [input and chat notes](../README.md#keyboard-and-mouse) for the exceptions.
+Kiln can send hidden chat lines that reach the server unchanged. The mod still handles the replies. See the [input and chat notes](how-it-works.md#keyboard-and-mouse) for the exceptions.
 
 ## All mods together
 
@@ -104,7 +104,6 @@ Without touching the game's code or data:
 Without touching the game's code or data:
 
 - Shares its Shroud settings with the map mod
-- A hidden song
 
 ## Embervale Teleport 1.1.18
 
@@ -117,7 +116,7 @@ Without touching the game's code or data:
 | A hold ring, countdown and arrival notices in the game's look, with a portrait, in your language | Hook on `ui.commandLoop`, `ui.playStateUi`. | Uses 14 functions of the game. |
 | Asks the host to teleport you on someone else's server, also with text chat off |  | Writes the text chat switch. Uses 1 function of the game. |
 | The game's own teleport cast, also where the game forbids travel, in the air and under water | Hook on `players.travelRefusal`. Takes over calls inside `world.playerSystem`. | Writes the teleport cast. Kiln has no call that starts a player's teleport. |
-| You arrive on solid ground, and the first trip plays a prank | Hook on `chat.chatLogAdd`, `net.serverReceive`, `queries.resetBoundsSet`. Takes over calls inside `world.guardedTeleportUpdate`. | Writes the teleport target. Uses 5 functions of the game. Kiln's teleport moves a player at once, this waits for the ground and can bring you back. |
+| You arrive on solid ground | Hook on `chat.chatLogAdd`, `net.serverReceive`, `queries.resetBoundsSet`. Takes over calls inside `world.guardedTeleportUpdate`. | Writes the teleport target. Uses 5 functions of the game. Kiln's teleport moves a player at once, this waits for the ground and can bring you back. |
 | Stays under the world's ceiling and knows the ground far away | Hook on `world.groundQuery`. |  |
 | No fall damage and a slower fall while you travel, and your glider afterwards | Takes over calls inside `players.fallDamage`, `players.fallDetection`, `players.glider`, `players.gravity`, `players.motion`. | Writes fall damage, falling speed and the glider. Kiln's registry shows it as `playerState.pendingFallDamage`, `playerState.gliderBlocked`, `playerState.velocity.y`. |
 

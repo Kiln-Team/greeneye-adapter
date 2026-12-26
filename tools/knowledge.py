@@ -421,7 +421,7 @@ class Maker:
             "the adapter declares that field to Kiln (`declare_in_place`). A declaration describes a possible write.",
             "",
             "Kiln can send hidden chat lines that reach the server unchanged. The mod still handles the replies. "
-            "See the [input and chat notes](../README.md#keyboard-and-mouse) for the exceptions.",
+            "See the [input and chat notes](how-it-works.md#keyboard-and-mouse) for the exceptions.",
             "",
             "## All mods together",
             "",

@@ -140,7 +140,7 @@ MODS = [
           also=["vfx.*"], field_rows="14"),
         F("Shares its Shroud settings with the map mod", "18-19"),
         F("A menu in the game's look, opened with a key, that keeps the mouse and keys", "20-21,23-32", writes=["key hints"], also=["ui.*"]),
-        F("A hidden song", "33"),
+        F("An extra of its own", "33", quiet=True),
         F("Developer tools in test builds", "36", quiet=True),
     ]),
     Mod("embervale-teleport", "embervale-teleport-enshrouded/mod.json", short="embervale-teleport", features=[
@@ -154,7 +154,7 @@ MODS = [
         F("Works with the map mod's pins, levels and live view", "29-30"),
         F("The game's own teleport cast, also where the game forbids travel, in the air and under water", "31-32,34-35",
           writes=["the teleport cast"], own="Kiln has no call that starts a player's teleport"),
-        F("You arrive on solid ground, and the first trip plays a prank", "33,36-49,62", writes=["the teleport target"],
+        F("You arrive on solid ground", "33,36-49,62", writes=["the teleport target"],
           own="Kiln's teleport moves a player at once, this waits for the ground and can bring you back"),
         F("Stays under the world's ceiling and knows the ground far away", "50-51"),
         F("No fall damage and a slower fall while you travel, and your glider afterwards", "52-60",
