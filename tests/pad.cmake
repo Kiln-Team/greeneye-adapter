@@ -4,8 +4,10 @@ set(root "${CMAKE_CURRENT_SOURCE_DIR}")
 
 add_executable(pad_test
     ${root}/tests/pad_test.cpp
+    ${root}/src/input/keys.cpp
     ${root}/src/input/pad.cpp
     ${root}/src/input/state.cpp
+    ${root}/src/input/window.cpp
     ${root}/src/imports/bind.cpp
     ${root}/src/imports/patches.cpp
     ${root}/src/imports/pe_imports.cpp
