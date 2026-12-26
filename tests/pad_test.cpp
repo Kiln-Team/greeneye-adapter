@@ -1093,7 +1093,7 @@ const void* KILN_CALL service(KilnStr name, uint32_t) {
 }
 }  // namespace dll_e2e
 
-void run_dll_scenario() {
+void run_dll_scenario(bool hot_reload) {
     const fs::path root = exe_dir() / "tmp_dll_e2e";
     remove_quiet(root);
     dll_e2e::g_game = root;
@@ -1116,6 +1116,10 @@ void run_dll_scenario() {
     };
     stage("mod-a", "Mod A", L"pad_mod_a.dll");
     stage("mod-b", "Mod B", L"pad_mod_b.dll");
+    if (hot_reload) {
+        std::ofstream(root / "greeneye" / "hotreload.enable");
+        stage("quick-deposit", "Quick Deposit", L"pad_mod_drop.dll");
+    }
 
     HMODULE xmod = LoadLibraryW(L"xinput1_4.dll");
     auto set_hw = reinterpret_cast<SetStateFn>(GetProcAddress(xmod, "PadTestSetState"));
@@ -1148,6 +1152,27 @@ void run_dll_scenario() {
     check(adapter != nullptr, "dll: loaded built greeneye-adapter.dll");
     auto init = adapter ? reinterpret_cast<KilnNativeInitFn>(reinterpret_cast<void*>(GetProcAddress(adapter, KILN_NATIVE_INIT_DEFAULT))) : nullptr;
     check(init && init(&ctx) == KILN_NATIVE_INIT_OK, "dll: kiln_native_init succeeded");
+    if (hot_reload) {
+        const fs::path dir = root / "greeneye" / "quick-deposit";
+        auto text = [](const fs::path& path) {
+            std::ifstream file(path);
+            return std::string(std::istreambuf_iterator<char>(file), {});
+        };
+        const std::string log = text(root / "kiln" / "logs" / "greeneye-loader.log");
+        check(log.find("UiCommandLoop=not listed; UiDispatch=not listed") != std::string::npos,
+              "dll: missing Kiln names say nothing about whether Quick Deposit found the functions");
+        check(log.find("hot reload: Kiln UI frame") != std::string::npos,
+              "dll: hot reload reports the UI subscription without looking for a prologue");
+        const auto status = dir / "hotload.status";
+        std::ofstream(dir / "reload");
+        const ULONGLONG until = GetTickCount64() + 5000;
+        while (GetTickCount64() < until && !text(status).starts_with("pending: generation 2")) Sleep(10);
+        check(text(status).starts_with("pending: generation 2"), "dll: the watcher has a new generation ready");
+        const KilnUiScreen screen{};
+        if (dll_e2e::g_ui_frame) dll_e2e::g_ui_frame(&screen, nullptr);
+        check(text(status).starts_with("active generation 2"), "dll: one UI frame swaps generations without a world tick");
+        return;
+    }
     check(dll_e2e::g_ui_frame != nullptr, "dll: looks at the input once per frame of the game's UI, hot reload off");
     const KilnUiScreen screen{};
     if (dll_e2e::g_ui_frame) dll_e2e::g_ui_frame(&screen, nullptr);
@@ -1216,7 +1241,7 @@ int main(int argc, char** argv) {
     else if (mode == "no-ui") run_inactive_scenario(false);
     else if (mode == "server") run_inactive_scenario(true);
     else if (mode == "joy") run_joy_scenario();
-    else if (mode == "dll") run_dll_scenario();
+    else if (mode == "dll" || mode == "dll-reload") run_dll_scenario(mode == "dll-reload");
     else {
         std::printf("FAIL unknown mode: %s\n", mode.c_str());
         return 2;

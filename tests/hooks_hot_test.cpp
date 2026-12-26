@@ -189,7 +189,7 @@ SITE(31, 31)
         return game32(a, b) + one; \
     }
 SITE(32, 32) CALLER(33) CALLER(34) CALLER(35) CALLER(36) CALLER(37) SITE(38, 38) SITE(39, 39) CALLER(40) CALLER(41) CALLER(42)
-CALLER(43) CALLER(44) CALLER(45)
+CALLER(43) CALLER(44) CALLER(45) CALLER(58) CALLER(59) CALLER(60) CALLER(61)
 SITE(46, 46) SITE(47, 47) SITE(48, 48) SITE(49, 49) SITE(50, 50) SITE(51, 51) SITE(52, 52) SITE(53, 53) SITE(54, 54)
 SITE(55, 55) SITE(56, 56) SITE(57, 57)
 __declspec(noinline) uint64_t site_stub(uint64_t a, uint64_t b) {
@@ -204,7 +204,7 @@ const Fn g_sites[] = {nullptr, &site1, &site2, &site3, &site4, &site5, &site6, &
                       &site23, &site24, &site25, &site26, &site27, &site28, &site29, &site30, &site31, &site32, &site33,
                       &site34, &site35, &site36, &site37, &site38, &site39, &site40, &site41, &site42, &site43, &site44,
                       &site45, &site46, &site47, &site48, &site49, &site50, &site51, &site52, &site53, &site54,
-                      &site55, &site56, &site57};
+                      &site55, &site56, &site57, &site58, &site59, &site60, &site61};
 uint64_t want(int k, uint64_t a = 2, uint64_t b = 3) { return ((a * 7 + b + k) ^ 0x5A5Aull) + k; }
 
 // The call in site function `site` and where it goes, read from the code at run time.
@@ -988,6 +988,71 @@ void named_calls() {
     *name = was;
 }
 
+// One mod keeps only its first answer. A Kiln mod wraps site 58 alone. Sites 59 and 61
+// are also named calls, and site 60 is an ordinary call patch.
+namespace sisters {
+Fn below, original, other, patch, staged;
+uint64_t kiln_mod(uint64_t a, uint64_t b) { return below(a, b) + 100; }
+uint64_t detour(uint64_t a, uint64_t b) { return original(a, b) + 10; }
+Fn redirect(const GreeneyeHost* h, int n) {
+    return reinterpret_cast<Fn>(h->redirectCall(site_call(n), reinterpret_cast<void*>(&detour)));
+}
+DWORD WINAPI fresh_thread(void*) {
+    if (original(2, 3) != want(32) + 100) return 1;
+    return site58(2, 3) == want(32) + 111 ? 0 : 2;
+}
+
+void test() {
+    std::puts("== same function, different call chains");
+    KilnHookOrder order{};
+    KilnHandle link = 0;
+    order.label = {"other", 5};
+    static constexpr char name[] = "ui.caller58#call";
+    void* next = nullptr;
+    check(gf_wrap_call(8, {name, sizeof name - 1}, &order, reinterpret_cast<void*>(&kiln_mod), &next, &link) == KILN_OK,
+          "a Kiln wrapper on only the first call");
+    below = reinterpret_cast<Fn>(next);
+    gh::Mod m("sisters");
+    check(m.start([](const GreeneyeHost* h) {
+              original = redirect(h, 58);
+              other = redirect(h, 59);
+              patch = redirect(h, 60);
+              return original && other && patch && site58(2, 3) == want(32) + 101 && site59(2, 3) == want(32) + 1;
+          }), "sister redirects pass through during start");
+    check(other == original, "two named calls of one function return the same original");
+    check(patch == original, "a plain call patch shares the named call's original");
+    check(site58(2, 3) == want(32) + 111, "the first site still goes through the Kiln wrapper");
+    check(site59(2, 3) == want(32) + 11, "the second named site skips the first site's wrapper");
+    check(site60(2, 3) == want(32) + 11, "so does the plain call patch");
+    DWORD code = 3;
+    if (HANDLE thread = CreateThread(nullptr, 0, &fresh_thread, nullptr, 0, nullptr)) {
+        WaitForSingleObject(thread, 5000);
+        GetExitCodeThread(thread, &code);
+        CloseHandle(thread);
+    }
+    check(code == 0 && original(2, 3) == want(32), "a fresh thread defaults to the first chain and leaves this one alone");
+    check(!m.reload([](const GreeneyeHost* h) {
+              staged = redirect(h, 61);
+              return false;
+          }) && site61(2, 3) == want(32) + 1 && site58(2, 3) == want(32) + 111 && site59(2, 3) == want(32) + 11,
+          "a declined sister leaves both live chains alone");
+    check(m.reload([](const GreeneyeHost* h) {
+              other = redirect(h, 59);
+              patch = redirect(h, 60);
+              staged = redirect(h, 61);
+              return other && patch && staged;
+          }) && other == original && patch == original && staged == original,
+          "kept and newly staged sites return the same original on reload");
+    check(site58(2, 3) == want(32) + 101 && site59(2, 3) == want(32) + 11 && site60(2, 3) == want(32) + 11 &&
+              site61(2, 3) == want(32) + 11,
+          "a dropped call goes to its own continuation and the three live sisters keep theirs");
+    check(m.reload([](const GreeneyeHost* h) { return redirect(h, 58) == original && redirect(h, 59) == original; }) &&
+              site58(2, 3) == want(32) + 111 && site60(2, 3) == want(32) + 1,
+          "taking the first site again and dropping the plain patch keeps both continuations");
+    check(drop_call(link) == KILN_OK && site58(2, 3) == want(32) + 11, "removing a Kiln wrapper takes effect immediately");
+}
+}  // namespace sisters
+
 void reload() {
     std::puts("== a reload keeps, adds and drops places");
     static uint8_t* kept;
@@ -1199,6 +1264,18 @@ void hook_list() {
         const size_t from = list.find(at);
         return from == std::string::npos ? std::string() : list.substr(from, list.find('\n', from) - from);
     };
+    const auto rva = [&](uint8_t* at) {
+        char text[40];
+        std::snprintf(text, sizeof text, "exe+0x%06llx", static_cast<unsigned long long>(at - base));
+        return std::string(text);
+    };
+    for (int n : {6, 7}) {
+        const std::string whole = line(n);
+        check(whole.find("hook") != std::string::npos && whole.find("call left intact at " + rva(site_call(n))) != std::string::npos,
+              "hooks.txt names the patched function and the untouched call", whole);
+    }
+    check(list.find(rva(site_call(21)) + "  call  5 bytes  r  (pass-through)") != std::string::npos,
+          "hooks.txt labels a dropped redirect that still passes through");
     check(list.starts_with("# Every place in the game's code patched for a Greeneye mod at game start (Greeneye Adapter)"),
           "the file says what it is", list.substr(0, 120));
     check(line(55).ends_with("hook 16 bytes  list-joins"), "a hook in Kiln's chain has no note about Kiln's hook", line(55));
@@ -1373,7 +1450,7 @@ int main() {
                 {"ui.brought", reinterpret_cast<uintptr_t>(callee(46)), kHookable}};
     names::table().read(&g_gf);
     // the calls Kiln names: "ui.caller<N>#call" at site N's, but for the audit's register reader
-    for (int n : {32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45}) {
+    for (int n : {32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 58, 59, 61}) {
         Named c{"ui.caller" + std::to_string(n) + "#call", "ui.named32", site_call(n), {}, "", KILN_OK};
         std::memcpy(c.original, c.site, 5);
         if (n == 33) c.name = "players.useInteraction#useEvent";
@@ -1402,6 +1479,7 @@ int main() {
     three_on_one();
     redirected();
     named_calls();
+    sisters::test();
     reload();
     declined();
     own_jump_in_front();

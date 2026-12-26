@@ -464,6 +464,22 @@ static void reporting(const char* knowledge_dir) {
     const json reloaded = report::build(header, {mods[0]}, record::snapshot(), knowledge, env)["mods"][0];
     check(reloaded["places"].empty() && reloaded["codeChanges"].size() == 1,
           "after a reload the places of the generation before are gone, its changes of the code are not");
+    check(reloaded.value("passThrough", json::array()).size() == 5 &&
+              reloaded["passThrough"][0]["generation"] == 1,
+          "the five old hooks still installed are listed separately, excluding the refusal and patch");
+    auto whole = place("air-time", 2, record::Route::Wrap, base + 0x2110, true);
+    whole.function = base + 0x5000;  // changed here, but the call itself was untouched
+    auto raw = place("air-time", 2, record::Route::Link, base + 0x2120, true);
+    raw.function = base + 0x1000;
+    auto snapshot = record::snapshot();
+    snapshot.places.push_back(whole);
+    snapshot.places.push_back(raw);
+    const auto both = report::build(header, {mods[0]}, snapshot, knowledge, env)["mods"][0]["places"];
+    check(both[0]["offset"] == "+0x2110" && both[0].value("hookOffset", "") == "+0x5000" &&
+              both[0]["before"] == "changed" && both[0].value("where", "").find("call left intact") != std::string::npos,
+          "the requested call and the actual function hook are distinct, including the before check");
+    check(both[1]["offset"] == "+0x2120" && both[1].value("hookOffset", "") == "+0x1000" &&
+              !by_route["call site"].contains("hookOffset"), "a whole-function raw link also reports both addresses");
     check(doc["mods"][1]["status"] == "failed" && doc["mods"][1]["places"].empty() && !doc["mods"][1].contains("writes"),
           "a mod nothing is known about");
     check(report::line(mod) ==

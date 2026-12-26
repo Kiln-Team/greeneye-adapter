@@ -20,7 +20,7 @@ unset DISPLAY; export WAYLAND_DISPLAY=kiln-no-display  # no window may reach a d
 
 cd "$out/win/tests"
 failed=0
-for mode in ab ba own-jump three reload overflow no-ui server joy dll; do
+for mode in ab ba own-jump three reload overflow no-ui server joy dll dll-reload; do
     rc=0
     timeout 120 wine pad_test.exe "$mode" > "$out/pad_$mode.log" 2>&1 || rc=$?
     grep -v "^PASS " "$out/pad_$mode.log" || true
