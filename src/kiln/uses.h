@@ -21,7 +21,16 @@ struct Env {
     void (*log)(const std::string& line) = nullptr;
 };
 
+struct ModCalls {
+    std::string mod;
+    std::vector<std::string> ids;
+    std::vector<std::string> host_ids;  // client only: server-world calls, bound only when a server world runs
+};
+
 // After the mods started, with the ids of those that did.
 void start(const Env& env, const std::vector<std::string>& mods);
+// Explicit per-mod function lists (used by start() and tests).
+void start_calls(const Env& env, const std::vector<ModCalls>& mods);
+void reset();  // tests
 
 }  // namespace kgreeneye::uses
