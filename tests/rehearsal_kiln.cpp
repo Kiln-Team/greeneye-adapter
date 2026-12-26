@@ -640,6 +640,7 @@ bool eval_call_locked(const State& s, size_t idx, KilnGameCallPointInfo* info, u
         std::strncpy(info->name, c.name.c_str(), sizeof(info->name) - 1);
         std::strncpy(info->display_name, c.display_name.c_str(), sizeof(info->display_name) - 1);
         std::strncpy(info->callee, c.callee.c_str(), sizeof(info->callee) - 1);
+        std::strncpy(info->symbol, c.symbol.c_str(), sizeof(info->symbol) - 1);
     }
     auto fail = [&](const char* reason) {
         if (info) {

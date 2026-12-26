@@ -464,7 +464,7 @@ void start(bool hooks) {
     g_hooks = kiln::hooks_v2(H.api);
     g_gf = kcompat::gf::bind(H.api);
     names::table().read(g_gf);
-    if (H.api->size >= offsetof(KilnApi, symbol) + sizeof(H.api->symbol)) names::table().read_calls(H.api->symbol);
+    if (H.api->size >= offsetof(KilnApi, symbol) + sizeof(H.api->symbol)) names::table().read_calls(g_gf, H.api->symbol);
     Log("Kiln lists %zu functions of this game by name, and %zu single calls", names::table().size(), names::table().calls());
     g_placer.use({g_hooks, g_gf, wrap::find(g_gf), &names::table()});
     const auto say = [](const std::string& line) { Log("%s", line.c_str()); };

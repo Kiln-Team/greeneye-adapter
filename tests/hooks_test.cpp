@@ -4,10 +4,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <string>
 #include <vector>
 
+#include "game_functions/players.g.h"
+#include "game_functions/render.g.h"
+#include "game_functions/visuals.g.h"
+#include "game_functions/world.g.h"
 #include "kiln/callgraph.h"
 #include "kiln/module_start.h"
 #include "kiln/names.h"
@@ -385,6 +390,22 @@ static KilnResult KILN_CALL symbol(KilnStr name, uintptr_t* out) {
     *out = it->second;
     return KILN_OK;
 }
+// The calls Kiln lists: in which function (g_functions' index), the name, the symbol of the place.
+struct Listed {
+    uint32_t in;
+    const char *name, *symbol;
+};
+static std::vector<Listed> g_calls;
+static KilnResult KILN_CALL call_at(uint32_t stable_id, uint32_t index, KilnGameCallPointInfo* out) {
+    if (out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    for (const Listed& c : g_calls)
+        if (c.in + 1 == stable_id && !index--) {
+            std::snprintf(out->name, sizeof out->name, "%s", c.name);
+            std::snprintf(out->symbol, sizeof out->symbol, "%s", c.symbol);
+            return KILN_OK;
+        }
+    return KILN_ERR_NOT_FOUND;
+}
 struct Point {
     const char* callee;
     const char* reason = "";  // not empty: not available
@@ -419,21 +440,36 @@ static KilnResult KILN_CALL wrap_call(KilnOwner o, KilnStr name, const KilnHookO
 }
 
 static void call_names_test() {
-    const names::KilnCall calls[] = {{"ui.a#one", "s/One"}, {"ui.b#two", "s/Two"}, {"ui.c#gone", "s/Gone"}};
-    g_symbols = {{"s/One", 0x4000}, {"s/Two", 0x4010}};
+    g_functions = {{"ui.a", 0x2000, kHookable}, {"ui.none", 0x2100, kHookable}, {"ui.b", 0, 0}};
+    g_calls = {{0, "ui.a#one", "s/One"}, {0, "ui.a#gone", "s/Gone"}, {0, "ui.a#two", "s/Two"}, {2, "ui.b#three", "s/Three"},
+               {2, "ui.b#old", ""}};  // the last as from a Kiln before 1.0: no symbol
+    g_symbols = {{"s/One", 0x4000}, {"s/Two", 0x4010}, {"s/Three", 0x4020}, {"", 0x4030}};
+    KilnGateFunctionsApi gf = g_gf;
     names::Table t;
-    t.read_calls(nullptr, calls, 3);
+    t.read_calls(&gf, &symbol);
+    CHECK(t.calls() == 0);  // a Kiln without call_at
+    gf.call_at = &call_at;
+    t.read_calls(&gf, nullptr);
+    CHECK(t.calls() == 0);
+    t.read_calls(nullptr, &symbol);
     CHECK(t.calls() == 0 && !t.call_at(0x4000));
-    t.read_calls(&symbol, calls, 3);
-    CHECK(t.calls() == 2);  // one Kiln can't resolve is left out
+    t.read_calls(&gf, &symbol);
+    CHECK(t.calls() == 3);  // one Kiln can't resolve is left out, and the rest of its function is not
     CHECK(t.call_at(0x4000) && !std::strcmp(t.call_at(0x4000), "ui.a#one"));
-    CHECK(t.call_at(0x4010) && !std::strcmp(t.call_at(0x4010), "ui.b#two"));
-    CHECK(!t.call_at(0x4020));
-    for (const place::RegisterReader& r : place::kRegisterReaders) {  // no typo: each is a call Kiln names
-        bool listed = false;
-        for (const names::KilnCall& c : names::kKilnCalls) listed |= r.call == c.name;
-        CHECK(listed);
-    }
+    CHECK(t.call_at(0x4010) && !std::strcmp(t.call_at(0x4010), "ui.a#two"));
+    CHECK(t.call_at(0x4020) && !std::strcmp(t.call_at(0x4020), "ui.b#three"));  // also in a function without an address
+    CHECK(!t.call_at(0x4030));
+    gf.header.size = offsetof(KilnGateFunctionsApi, call_at);  // an older Kiln's table
+    t.read_calls(&gf, &symbol);
+    CHECK(t.calls() == 0);
+    // no typo: each is a call Kiln names
+    namespace kf = kiln::gate::functions;
+    const char* const readers[] = {
+        kf::players::controlLocomotion::call_glidingCheck::kName, kf::world::actorRotation::call_gliderItem::kName,
+        kf::visuals::animationPose::call_poseSubmit::kName,       kf::players::useInteraction::call_useEvent::kName,
+        kf::render::viewCulling::call_cameraPixelScale::kName};
+    CHECK(std::size(readers) == std::size(place::kRegisterReaders));
+    for (size_t i = 0; i < std::size(readers); ++i) CHECK(place::kRegisterReaders[i].call == std::string_view(readers[i]));
 }
 
 static void place_call_test() {
@@ -445,11 +481,9 @@ static void place_call_test() {
     names::Table t;
     t.read(&g_gf);
     t.set_code(&exe_read);
-    const names::KilnCall calls[] = {{"ui.caller#plain", "s/0"},  {"ui.caller#folded", "s/1"}, {"ui.caller#other", "s/2"},
-                                     {"ui.caller#off", "s/3"},    {"ui.caller#unknown", "s/4"},
-                                     {"players.useInteraction#useEvent", "s/5"}};
+    g_calls = {{1, "ui.caller#plain", "s/0"}, {1, "ui.caller#folded", "s/1"},  {1, "ui.caller#other", "s/2"},
+               {1, "ui.caller#off", "s/3"},   {1, "ui.caller#unknown", "s/4"}, {2, "players.useInteraction#useEvent", "s/5"}};
     g_symbols = {{"s/0", 0x5000}, {"s/1", 0x5010}, {"s/2", 0x5020}, {"s/3", 0x5030}, {"s/4", 0x5040}, {"s/5", 0x5050}};
-    t.read_calls(&symbol, calls, 6);
     g_points = {{"ui.caller#plain", {"ui.callee"}},
                 {"ui.caller#folded", {"ui.folded"}},
                 {"ui.caller#other", {"ui.other"}},
@@ -466,6 +500,9 @@ static void place_call_test() {
     gf.wrap = &wrap_fn;
     gf.wrap_call = &wrap_call;
     gf.find_call = &find_call;
+    gf.call_at = &call_at;
+    t.read_calls(&gf, &symbol);
+    CHECK(t.calls() == 6);
     place::Placer placer;
     placer.use({&hooks, &gf, wrap::find(&gf), &t});
     auto at = [&](uintptr_t site, place::Chained* c, const char* mod = "find", uintptr_t callee = 0x2000) {

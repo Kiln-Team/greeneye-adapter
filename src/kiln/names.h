@@ -12,7 +12,6 @@
 #include <unordered_map>
 
 #include "kiln_api.h"
-#include "kiln_calls.g.h"
 #include "services/kiln_gate_functions.h"
 
 namespace kgreeneye::names {
@@ -44,19 +43,19 @@ public:
     void set_code(Code code) { code_ = code; }
     size_t size() const { return by_address_.size(); }
 
-    // Where the calls Kiln names are in this game: `symbol` is KilnApi's. One it can't resolve on this side is left out.
+    // Where the calls Kiln names are in this game. Kiln lists them for each function with the symbol of their place, and
+    // `symbol` (KilnApi's) gives the address. One it can't resolve on this side is left out.
     using Symbol = KilnResult(KILN_CALL*)(KilnStr name, uintptr_t* out);
-    void read_calls(Symbol symbol, const KilnCall* calls, size_t n);
-    void read_calls(Symbol symbol) { read_calls(symbol, kKilnCalls, sizeof kKilnCalls / sizeof kKilnCalls[0]); }
+    void read_calls(const KilnGateFunctionsApi* gf, Symbol symbol);
     // Kiln's name of the call instruction at `address` ("<function>#<call>"); null: it names none there. Only a name: whether
-    // that call may be wrapped is for find_call to say.
+    // that call may be wrapped is for find_call to say. Valid until the next read_calls().
     const char* call_at(uintptr_t address) const;
     size_t calls() const { return calls_.size(); }
 
 private:
     std::unordered_map<uintptr_t, Function> by_address_;
     std::unordered_map<std::string, uintptr_t> addresses_;
-    std::unordered_map<uintptr_t, const char*> calls_;  // by the address of the call instruction
+    std::unordered_map<uintptr_t, std::string> calls_;  // by the address of the call instruction
     Code code_ = nullptr;
 };
 

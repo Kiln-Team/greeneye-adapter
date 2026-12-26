@@ -427,6 +427,13 @@ KilnResult KILN_CALL gf_find_call(KilnStr name, KilnGameCallPointInfo* out) {
     std::snprintf(out->reason, sizeof out->reason, "%s", reason.c_str());
     return KILN_OK;
 }
+// Which function a call is in does not matter here: the first one listed has them all.
+KilnResult KILN_CALL gf_call_at(uint32_t stable_id, uint32_t index, KilnGameCallPointInfo* out) {
+    if (stable_id != 1 || index >= named().size()) return KILN_ERR_NOT_FOUND;
+    std::snprintf(out->name, sizeof out->name, "%s", named()[index].name.c_str());
+    std::snprintf(out->symbol, sizeof out->symbol, "sym/%s", named()[index].name.c_str());
+    return KILN_OK;
+}
 KilnResult KILN_CALL gf_wrap_call(KilnOwner owner, KilnStr name, const KilnHookOrder* order, void* fn, void** original,
                                   KilnHandle* out) {
     Named* n = find_named(name);
@@ -1367,6 +1374,7 @@ int main() {
     g_gf.wrap = &gf_wrap;
     g_gf.wrap_call = &gf_wrap_call;
     g_gf.find_call = &gf_find_call;
+    g_gf.call_at = &gf_call_at;
     g_hooks.header = {sizeof(KilnHooksApi), KILN_HOOKS_VERSION};
     g_hooks.raw_detour = &t_raw_detour;
     g_hooks.raw_detour_ex = &t_raw_detour_ex;
@@ -1412,11 +1420,7 @@ int main() {
         if (n == 39) c.callee = "players.travelRefusal";
         named().push_back(std::move(c));
     }
-    static std::vector<names::KilnCall> calls;
-    static std::vector<std::string> symbols;
-    for (const Named& n : named()) symbols.push_back("sym/" + n.name);
-    for (size_t i = 0; i < named().size(); ++i) calls.push_back({named()[i].name.c_str(), symbols[i].c_str()});
-    names::table().read_calls(&t_symbol, calls.data(), calls.size());
+    names::table().read_calls(&g_gf, &t_symbol);
     g_placer.use({&g_hooks, &g_gf, kgreeneye::wrap::find(&g_gf), &names::table()});
 
     hot::Init(kGreeneyeClient, L"", true, nullptr, 0);
