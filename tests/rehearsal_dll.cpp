@@ -308,9 +308,10 @@ __declspec(noinline) int call_adapter_init(KilnNativeInitFn init_fn, const KilnN
     }
 }
 
-// Byte-for-byte .text diff strictly accounted against greeneye-adapter.json places/codeChanges and adapterPlaces.
+// Byte-for-byte .text diff strictly accounted against greeneye-adapter.json places/codeChanges, adapterPlaces, and
+// (in reload mode) permanent generation-1 pass-through hooks that generation 2 no longer binds.
 json compute_text_diff(uintptr_t image_base, uintptr_t text_base, const std::vector<uint8_t>& orig_text,
-                       const json& report_doc, const rehearsal::StandInKiln& kiln) {
+                       const json& report_doc, const json& gen1_report, const rehearsal::StandInKiln& kiln) {
     const size_t text_size = orig_text.size();
     const uint32_t text_rva = static_cast<uint32_t>(text_base - image_base);
     const auto* live = reinterpret_cast<const uint8_t*>(text_base);
@@ -318,10 +319,13 @@ json compute_text_diff(uintptr_t image_base, uintptr_t text_base, const std::vec
     const auto code_recs = kiln.code_records();
     const auto note_recs = kiln.note_records();
     const auto adp_recs = kiln.adapter_places();
+    const auto* gf = static_cast<const KilnGateFunctionsApi*>(
+        kiln.api()->service({KILN_GATE_FUNCTIONS_SERVICE, std::strlen(KILN_GATE_FUNCTIONS_SERVICE)}, 1));
     std::map<uintptr_t, rehearsal::CodeRecord> kiln_by_addr;
     for (const auto& r : code_recs) kiln_by_addr[r.address] = r;
 
     std::vector<uint8_t> covered(text_size, 0);
+    std::vector<uint8_t> passthrough_covered(text_size, 0);
     std::vector<uint8_t> adp_covered(text_size, 0);
     auto mark = [&](std::vector<uint8_t>& map, uint64_t rva, size_t n) {
         if (rva < text_rva) return;
@@ -331,24 +335,33 @@ json compute_text_diff(uintptr_t image_base, uintptr_t text_base, const std::vec
         for (size_t i = off; i < end; ++i) map[i] = 1;
     };
 
-    if (report_doc.is_object() && report_doc.contains("mods") && report_doc["mods"].is_array()) {
-        for (const json& mod : report_doc["mods"]) {
+    auto apply_report = [&](const json& doc, std::vector<uint8_t>& map) {
+        if (!doc.is_object() || !doc.contains("mods") || !doc["mods"].is_array()) return;
+        for (const json& mod : doc["mods"]) {
             for (const json& p : mod.value("places", json::array())) {
                 const std::string route = p.value("route", std::string());
                 if (route == "refused") continue;
                 uint64_t rva = 0;
                 if (!parse_plus_hex(p.value("offset", std::string()), rva)) continue;
                 const uintptr_t addr = image_base + rva;
-                if (route == "function" || route == "hook chain" || route == "named call") {
+                if (route == "function" && p.value("call", false) && p.contains("function") && gf && gf->find) {
+                    // WholeCall: hot.cpp leaves the call site untouched and wraps the callee function named by `function`.
+                    const std::string fn_id = p.value("function", std::string());
+                    KilnGameFuncInfo fi{};
+                    fi.size = sizeof fi;
+                    if (!fn_id.empty() && gf->find({fn_id.data(), fn_id.size()}, &fi) == KILN_OK && fi.address) {
+                        auto it = kiln_by_addr.find(fi.address);
+                        if (it != kiln_by_addr.end()) mark(map, fi.address - image_base, it->second.length);
+                    }
+                } else if (route == "function" || route == "hook chain" || route == "named call") {
                     auto it = kiln_by_addr.find(addr);
-                    if (it != kiln_by_addr.end()) mark(covered, rva, it->second.length);
+                    if (it != kiln_by_addr.end()) mark(map, rva, it->second.length);
                 } else if (route == "call site") {
-                    mark(covered, rva + 1, 4);
+                    mark(map, rva + 1, 4);
                 } else if (route == "own jump") {
-                    // Cover only exact bytes noted by Greeneye for this own jump at or starting inside [addr, addr+32).
                     for (const auto& nr : note_recs) {
                         if (nr.address >= addr && nr.address < addr + 32 && nr.length <= 32) {
-                            mark(covered, nr.address - image_base, nr.length);
+                            mark(map, nr.address - image_base, nr.length);
                         }
                     }
                 }
@@ -357,10 +370,13 @@ json compute_text_diff(uintptr_t image_base, uintptr_t text_base, const std::vec
                 uint64_t rva = 0;
                 if (!parse_plus_hex(c.value("offset", std::string()), rva)) continue;
                 const size_t n = c.value("bytes", size_t{0});
-                mark(covered, rva, n);
+                mark(map, rva, n);
             }
         }
-    }
+    };
+
+    apply_report(report_doc, covered);
+    if (!gen1_report.is_null()) apply_report(gen1_report, passthrough_covered);
 
     // Adapter-owned places (e.g. hot-reload safe point, or adapter wrappers on ui.dispatchCommand) are checked against
     // tests/rehearsal_expected.json's "adapter" section by tools/rehearsal_check.py.
@@ -372,6 +388,7 @@ json compute_text_diff(uintptr_t image_base, uintptr_t text_base, const std::vec
 
     size_t changed_bytes = 0, changed_runs = 0;
     json unaccounted = json::array();
+    json passthrough_runs = json::array();
     size_t i = 0;
     while (i < text_size) {
         if (live[i] == orig_text[i]) {
@@ -383,15 +400,29 @@ json compute_text_diff(uintptr_t image_base, uintptr_t text_base, const std::vec
         while (j < text_size && live[j] != orig_text[j]) ++j;
         changed_bytes += (j - i);
 
-        // Split [i, j) into unaccounted sub-runs.
         size_t k = i;
         while (k < j) {
             if (covered[k] || adp_covered[k]) {
                 ++k;
                 continue;
             }
+            if (passthrough_covered[k]) {
+                size_t m = k;
+                while (m < j && !covered[m] && !adp_covered[m] && passthrough_covered[m]) ++m;
+                const uint64_t rva = text_rva + k;
+                const uintptr_t addr = image_base + rva;
+                json entry = {{"rva", hex_rva(rva)}, {"bytes", m - k}};
+                for (const auto& r : code_recs)
+                    if (addr < r.address + r.length && r.address < addr + (m - k)) {
+                        entry["label"] = r.label;
+                        break;
+                    }
+                passthrough_runs.push_back(std::move(entry));
+                k = m;
+                continue;
+            }
             size_t m = k;
-            while (m < j && !covered[m] && !adp_covered[m]) ++m;
+            while (m < j && !covered[m] && !adp_covered[m] && !passthrough_covered[m]) ++m;
             const uint64_t rva = text_rva + k;
             const uintptr_t addr = image_base + rva;
             json entry = {
@@ -416,6 +447,7 @@ json compute_text_diff(uintptr_t image_base, uintptr_t text_base, const std::vec
 
     return json{{"changedBytes", changed_bytes},
                 {"changedRuns", changed_runs},
+                {"passThroughRuns", passthrough_runs},
                 {"unaccountedRuns", unaccounted}};
 }
 
@@ -544,7 +576,9 @@ extern "C" __declspec(dllexport) int __cdecl rehearsal_main(const rehearsal::Reh
 
     // 5. Optional hot-reload pass: trigger <mod>\reload for every started mod and drive Kiln's client pre-tick.
     json hot_reload = nullptr;
+    json gen1_report = nullptr;
     if (g_mode == "reload" && !init_crashed && init_rc == KILN_NATIVE_INIT_OK) {
+        gen1_report = read_json(report_path);
         const json initial = read_json(status_path);
         std::vector<std::pair<std::string, fs::path>> targets;
         for (const json& m : initial.value("mods", json::array())) {
@@ -605,7 +639,8 @@ extern "C" __declspec(dllexport) int __cdecl rehearsal_main(const rehearsal::Reh
     }
 
     // 8. Byte-for-byte .text diff strictly accounted against greeneye-adapter.json and adapterPlaces.
-    const json text_diff = compute_text_diff(reinterpret_cast<uintptr_t>(base), text_base, orig_text, report_doc, kiln);
+    const json text_diff =
+        compute_text_diff(reinterpret_cast<uintptr_t>(base), text_base, orig_text, report_doc, gen1_report, kiln);
 
     // 9. Collect Kiln diagnostics.
     KilnHooksStats hstats{};

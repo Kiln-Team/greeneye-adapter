@@ -331,8 +331,9 @@ public:
         }
         const size_t cap = std::max<size_t>(65536, aligned);
         uint8_t* mem = near_addr
-                           ? jumppatch::AllocNear(reinterpret_cast<const uint8_t*>(near_addr), cap)
+                           ? alloc_within(near_addr, cap, 0x3F000000ull)
                            : static_cast<uint8_t*>(VirtualAlloc(nullptr, cap, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        if (!mem && near_addr) mem = jumppatch::AllocNear(reinterpret_cast<const uint8_t*>(near_addr), cap);
         if (!mem) return nullptr;
         slabs_.push_back({mem, aligned, cap});
         return mem;
@@ -341,7 +342,34 @@ public:
 private:
     static bool in_range(uintptr_t a, uintptr_t b) {
         const uintptr_t diff = a > b ? a - b : b - a;
-        return diff < 0x60000000ull;  // well inside +-2 GiB
+        return diff < 0x3F000000ull;  // <= 1 GiB so RIP-relative targets across the entire exe always fit in int32_t
+    }
+    static uint8_t* alloc_within(uintptr_t center, size_t size, uintptr_t reach) {
+        SYSTEM_INFO si{};
+        GetSystemInfo(&si);
+        const uintptr_t gran = si.dwAllocationGranularity;
+        const uintptr_t min_a = reinterpret_cast<uintptr_t>(si.lpMinimumApplicationAddress);
+        const uintptr_t max_a = reinterpret_cast<uintptr_t>(si.lpMaximumApplicationAddress);
+        auto try_scan = [&](uintptr_t lo, uintptr_t hi) -> uint8_t* {
+            lo = std::max(lo, min_a);
+            hi = std::min(hi, max_a);
+            MEMORY_BASIC_INFORMATION mbi{};
+            for (uintptr_t p = lo; p < hi && VirtualQuery(reinterpret_cast<void*>(p), &mbi, sizeof mbi);
+                 p = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize) {
+                if (mbi.State != MEM_FREE) continue;
+                const uintptr_t b = (reinterpret_cast<uintptr_t>(mbi.BaseAddress) + gran - 1) & ~(gran - 1);
+                const uintptr_t reg_end = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+                if (b < lo || b >= hi || b + size > reg_end || b + size > hi) continue;
+                if (void* m = VirtualAlloc(reinterpret_cast<void*>(b), size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE))
+                    return static_cast<uint8_t*>(m);
+            }
+            return nullptr;
+        };
+        // Prefer memory right above `center` first (close to .text and .rdata), then within `reach` below.
+        const uintptr_t hi = (center > UINTPTR_MAX - reach) ? UINTPTR_MAX : center + reach;
+        if (uint8_t* m = try_scan(center, hi)) return m;
+        const uintptr_t lo = center > reach ? center - reach : 0;
+        return try_scan(lo, center);
     }
     struct Slab {
         uint8_t* mem = nullptr;
@@ -2083,11 +2111,15 @@ EntryKind pdata_entry_of(uintptr_t image_base, size_t image_size, const uint8_t*
 bool pdata_same_function(uintptr_t image_base, size_t image_size, const uint8_t* orig_text, uintptr_t text_base,
                          size_t text_size, uintptr_t func_addr, uintptr_t site_addr) {
     if (site_addr == func_addr) return true;
-    uintptr_t root = 0;
-    const EntryKind sk = pdata_entry_of(image_base, image_size, orig_text, text_base, text_size, site_addr, &root);
-    if (sk == EntryKind::Start || sk == EntryKind::Inside || sk == EntryKind::Part) return root == func_addr;
+    uintptr_t root_f = 0, root_s = 0;
+    const EntryKind fk = pdata_entry_of(image_base, image_size, orig_text, text_base, text_size, func_addr, &root_f);
+    const EntryKind sk = pdata_entry_of(image_base, image_size, orig_text, text_base, text_size, site_addr, &root_s);
+    const bool f_in = (fk == EntryKind::Start || fk == EntryKind::Inside || fk == EntryKind::Part);
+    const bool s_in = (sk == EntryKind::Start || sk == EntryKind::Inside || sk == EntryKind::Part);
+    // Matches Kiln's sigdb::same_function_in: both addresses resolve to the same primary .pdata function entry
+    // (including interior anchors like render.outlinePalette0 / Palette1 whose symbol sits mid-function).
+    if (f_in && s_in) return root_f != 0 && root_f == root_s;
     // Leaf function fallback: site_addr lies in the gap starting at func_addr before the next .pdata entry.
-    const EntryKind fk = pdata_entry_of(image_base, image_size, orig_text, text_base, text_size, func_addr, nullptr);
     if (fk != EntryKind::Leaf || site_addr < func_addr) return false;
     const RUNTIME_FUNCTION* rows = nullptr;
     size_t count = 0;

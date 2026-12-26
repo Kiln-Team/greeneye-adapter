@@ -107,6 +107,15 @@ rk_call_stub:
     lea eax, [rcx + 1]
     ret
 
+    .section .rdata,"dr"
+    .p2align 4
+rk_rip_float:
+    .float 42.5
+    .text
+    PUB rk_rip_leaf
+    movss xmm0, dword ptr [rip + rk_rip_float]
+    ret
+
     PUB rk_cap1
     .seh_proc rk_cap1
     sub rsp, 0x28
@@ -138,6 +147,7 @@ int32_t rk_callee(int32_t x);
 int32_t rk_stub_callee(int32_t x);
 int32_t rk_caller(int32_t x);
 int32_t rk_leaf(int32_t x);
+float rk_rip_leaf();
 int32_t rk_cap1();
 int32_t rk_cap2();
 extern uint8_t rk_call_direct[];
@@ -162,6 +172,10 @@ using CalleeFn = int32_t (*)(int32_t);
 static CalleeFn g_orig_call1 = nullptr, g_orig_call2 = nullptr;
 static int32_t hook_call1(int32_t x) { return g_orig_call1(x) + 100; }
 static int32_t hook_call2(int32_t x) { return g_orig_call2(x) + 1000; }
+
+using RipLeafFn = float (*)();
+static RipLeafFn g_orig_rip_leaf = nullptr;
+static float hook_rip_leaf() { return g_orig_rip_leaf() + 1.5f; }
 
 static int g_tick_fired = 0;
 static void KILN_CALL on_pre_tick(const KilnTickInfo*, void*) { ++g_tick_fired; }
@@ -215,6 +229,9 @@ int main() {
               "pdata_entry_of: rk_leaf is Leaf");
         check(pdata_same_function(img_base, img_size, orig_text.data(), text_base, text_size, caller_addr, call_direct_addr),
               "pdata_same_function: call site inside rk_caller");
+        check(pdata_same_function(img_base, img_size, orig_text.data(), text_base, text_size, call_direct_addr,
+                                  reinterpret_cast<uintptr_t>(rk_call_stub)),
+              "pdata_same_function: interior anchor and later call share primary .pdata entry");
         check(!pdata_same_function(img_base, img_size, orig_text.data(), text_base, text_size, add_addr, call_direct_addr),
               "pdata_same_function: rejects site in another function");
     }
@@ -418,6 +435,14 @@ int main() {
     check(hooks->code_state(reinterpret_cast<uintptr_t>(rk_call_direct), 5, &st, &gen) == KILN_OK && st == KILN_CODE_ORIGINAL,
           "unsubscribing last call wrapper restores original 5 bytes");
     check(rk_caller(1) == ((1 + 3) + 3), "rk_caller returns original result after call restore");
+
+    // 7b. RIP-relative leaf function (like render.hideThreshold) relocates cleanly within 1 GiB
+    KilnHandle h_rip = 0;
+    check(hooks->raw_detour(o1, reinterpret_cast<uintptr_t>(&rk_rip_leaf), nullptr,
+                            reinterpret_cast<void*>(&hook_rip_leaf), reinterpret_cast<void**>(&g_orig_rip_leaf),
+                            &h_rip) == KILN_OK,
+          "raw_detour relocates RIP-relative movss leaf function");
+    check(rk_rip_leaf() == 44.0f, "RIP-relative movss leaf trampoline returns relocated float + detour delta");
 
     // 8. open_module
     KilnHooksModule hm{};
