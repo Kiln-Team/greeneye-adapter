@@ -407,19 +407,22 @@ void* g_choices[kChoices]{};
 thread_local uint32_t t_choice[kChoices]{};
 size_t g_choiceCount = 0; // starts are serialized
 
-void GroupCall(Slot& s)
+bool GroupCall(Slot& s)
 {
-    if (!s.reached || g_choiceCount == kChoices) return; // keep the site's ordinary continuation
+    if (!s.reached) return true;
     Slot* first = &s;
     for (const auto& other : g_slots) {
         if (other->owner != s.owner || !other->call || other->reached != s.reached) continue;
         // Redirecting the very same call again chains onto the earlier redirect. Sharing
         // its original would send the earlier detour back into itself.
-        if (other->target == s.target) return;
+        if (other->target == s.target) return true;
         if (other->firstCall) first = other->firstCall;
     }
+    // A different original at the limit can silently disable part of a mod.
+    if (g_choiceCount == kChoices) return false;
     s.firstCall = first;
     s.choice = g_choiceCount++;
+    return true;
 }
 
 // The two snippets use only rax. Access static TLS exactly as clang-cl does on Windows x64:
@@ -1029,7 +1032,10 @@ void* TryRedirect(uint8_t* call, void* detour, std::string& why)
     if (!s) return Refuse(nullptr);
     s->call = true;
     s->reached = CalleeOf(call);
-    GroupCall(*s);
+    if (!GroupCall(*s)) {
+        why = "the adapter reached its redirect limit";
+        return Refuse(s.get());
+    }
     Slot* first = StagedAt(call, true); // this generation redirects a new call twice
     bool refused = false;
     if (!first) {
