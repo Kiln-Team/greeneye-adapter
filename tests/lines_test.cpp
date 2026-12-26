@@ -132,16 +132,19 @@ struct FakeLink {
 
 struct FakeGfState {
     std::mutex mu;
-    JumpStub entry;
+    JumpStub entry;  // the function's start: Kiln's jump, the same bytes for as long as the test runs
+    JumpStub head;   // where it leads: the first link of the chain
     std::vector<FakeLink*> links;
     KilnHandle next_handle = 1;
     uint64_t next_seq = 1;
     uint32_t func_state = KILN_GF_STATE_RESOLVED;
     uint32_t func_modes = KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER;
     int wrap_calls = 0;
+    int32_t refuse_priority = INT32_MIN;  // a wrap with this priority is refused
 
     void init() {
-        entry.init(reinterpret_cast<void*>(&game_ui_dispatch_real));
+        head.init(reinterpret_cast<void*>(&game_ui_dispatch_real));
+        entry.init(head.mem);
         rebuild_locked();
     }
 
@@ -157,7 +160,7 @@ struct FakeGfState {
             ordered[i]->cont.set(next);
             next = ordered[i]->fn;
         }
-        entry.set(next);
+        head.set(next);
     }
 
     void clear_all() {
@@ -193,6 +196,7 @@ KilnResult KILN_CALL fake_gf_wrap(KilnOwner owner, uint32_t stable_id, const Kil
     if (!fn || stable_id != kDispatchStableId) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_gf_state.mu);
     ++g_gf_state.wrap_calls;
+    if (order && order->priority == g_gf_state.refuse_priority) return KILN_ERR_UNAVAILABLE;
     auto* link = new FakeLink();
     link->handle = g_gf_state.next_handle++;
     link->owner = owner;
@@ -239,6 +243,8 @@ struct FakeChatState {
     KilnResult send_rc = KILN_OK;
     int status_calls = 0;
     int send_calls = 0;
+    std::vector<SentLine> queue;  // taken and not yet sent (play_queue sends them)
+    uint64_t left = 0;            // lines that left the queue
     bool clobber_last_error = true;
 
     void reset() {
@@ -250,6 +256,8 @@ struct FakeChatState {
         send_rc = KILN_OK;
         status_calls = 0;
         send_calls = 0;
+        queue.clear();
+        left = 0;
     }
 };
 
@@ -264,6 +272,8 @@ KilnResult KILN_CALL fake_hidden_status(KilnChatHiddenStatus* out) {
     KilnChatHiddenStatus st{};
     st.size = sizeof st;
     st.client = g_chat_state.status_client;
+    st.waiting = static_cast<uint32_t>(g_chat_state.queue.size());
+    st.sent = g_chat_state.left;
     std::snprintf(st.client_reason, sizeof st.client_reason, "%s", g_chat_state.status_reason.c_str());
     *out = st;
     return KILN_OK;
@@ -279,6 +289,7 @@ KilnResult KILN_CALL fake_hidden_send(KilnOwner owner, KilnStr channel, KilnStr 
         channel.ptr ? std::string(channel.ptr, channel.len) : std::string(),
         data.ptr ? std::string(data.ptr, data.len) : std::string(),
     });
+    g_chat_state.queue.push_back(g_chat_state.sent.back());
     return KILN_OK;
 }
 
@@ -369,6 +380,22 @@ __declspec(noinline) DWORD send_from_exe(DispatchFn dispatch, void* client, uint
     return GetLastError();
 }
 
+// Sends the first `n` waiting lines as Kiln does: the game's function, called at its start, from outside every mod.
+void play_queue(void* client, int n) {
+    for (int i = 0; i < n; ++i) {
+        SentLine line;
+        {
+            std::lock_guard lock(g_chat_state.mu);
+            if (g_chat_state.queue.empty()) return;
+            line = g_chat_state.queue.front();
+            g_chat_state.queue.erase(g_chat_state.queue.begin());
+            ++g_chat_state.left;
+        }
+        const std::string raw = line.data.empty() ? line.channel : line.channel + " " + line.data;
+        send_from_exe(g_gf_state.entry.fn(), client, 0x78, 255, raw.data(), raw.size(), 0x404, 0);
+    }
+}
+
 void setup_default_apis() {
     g_chat_api = {};
     g_chat_api.header = {sizeof(KilnChatApi), KILN_CHAT_VERSION};
@@ -392,6 +419,7 @@ void setup_default_apis() {
     g_api_state.chat_service = &g_chat_api;
     g_gf_state.func_state = KILN_GF_STATE_RESOLVED;
     g_gf_state.func_modes = KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER;
+    g_gf_state.refuse_priority = INT32_MIN;
     g_owner_zero = false;
 }
 
@@ -565,9 +593,15 @@ int main() {
               g_chat_state.sent[0].owner == 102 && g_chat_state.sent[0].channel == "/ummc1" &&
               g_chat_state.sent[0].data == "L 12 34",
           "excluded /ummp1 stays on mod's own path while /ummc1 on same mod routes through kiln.chat");
-    check(count_logs("mod-b: hidden chat lines stay on the mod's own path") == 1 && count_logs("/ummp1") == 1 &&
+    check(count_logs("/ummp1") == 1 && count_logs("mod-b:") == 2 &&
               count_logs("mod-b: hidden chat lines go through kiln.chat") == 1,
           "one fallback log line (with reason) and one routed log line for mod-b across multiple sends");
+    check(count_logs("mod-b: hidden chat lines of /ummp1 stay on the mod's own path") == 1,
+          "the log line of an excluded channel names the channel, not all of the mod's lines");
+    g_chat_state.send_rc = KILN_ERR_BUFFER_TOO_SMALL;
+    mod_b.send_line(g_gf_state.entry.fn(), fake_client, 0x78, 255, "/ummc1 L 12 35", 14, 0x404, 0x8004u);
+    check(g_game_calls.load() == 3 && count_logs("queue is full") == 1,
+          "a refusal is still logged for a mod whose excluded channel was logged before");
 
     // 7. Non-plain lines fall back untouched (trailing space, invalid UTF-8, control byte, frame prefix, >32 ch, >1024 len, len 0)
     restart_lines();
@@ -706,7 +740,9 @@ int main() {
         kgreeneye::lines::start(env);
         mod_a.send_line(g_gf_state.entry.fn(), fake_client, static_cast<uint8_t>(g_api_state.cmd_id), 255, "RAD1 H", 6,
                         0x404, 0xF001u);
-        check(g_gf_state.wrap_calls == 0 && g_game_calls.load() == 1 && g_chat_state.send_calls == 0, label);
+        check(g_gf_state.wrap_calls == 0 && g_game_calls.load() == 1 && g_chat_state.send_calls == 0 &&
+                  g_logs.size() == 1 && count_logs("hidden chat lines stay on each mod's own path (") == 1,
+              label);
     };
 
     test_inactive("no kiln.chat service -> no wrapper installed", [&](kgreeneye::lines::Env&) {
@@ -739,6 +775,76 @@ int main() {
     test_inactive("unresolved ui.dispatchCommand -> no wrapper installed", [&](kgreeneye::lines::Env&) {
         g_gf_state.func_state = KILN_GF_STATE_UNRESOLVED;
     });
+
+    // 14. Kiln refuses the inner wrapper: said once, everything else as before
+    setup_default_apis();
+    g_gf_state.refuse_priority = 0;
+    restart_lines();
+    mod_a.send_line(g_gf_state.entry.fn(), fake_client, 0x78, 255, "RAD1 H", 6, 0x404, 0xF101u);
+    check(g_chat_state.sent.size() == 1 && g_game_calls.load() == 0 &&
+              count_logs("a mod that sends through its own hook keeps its own path") == 1,
+          "a refused inner wrapper is said once and the outer one still routes");
+
+    // 15. A queue of Kiln's that takes lines and sends none: the mods' lines must not end in it
+    setup_default_apis();
+    restart_lines();
+    auto send_a = [&](const char* text) {
+        mod_a.send_line(g_gf_state.entry.fn(), fake_client, 0x78, 255, text, std::strlen(text), 0x404, 0xF201u);
+    };
+    send_a("RAD1 one");
+    kgreeneye::lines::advance_clock_for_test(3000);
+    send_a("RAD1 two");
+    check(g_chat_state.sent.size() == 2 && g_game_calls.load() == 0, "lines that wait 3 s stay with Kiln's queue");
+    kgreeneye::lines::advance_clock_for_test(3000);
+    send_a("RAD1 three");
+    send_a("RAD1 four");
+    check(g_chat_state.sent.size() == 2 && g_game_calls.load() == 2 && count_logs("sends none") == 1,
+          "after 6 s without one sent line the mod's own path is taken, said once");
+    play_queue(fake_client, 1);  // it moves after all, one line still waits
+    send_a("RAD1 five");
+    check(g_chat_state.sent.size() == 3 && g_chat_state.queue.size() == 2, "the queue moved: its lines go through it again");
+    for (int i = 0; i < 4; ++i) {  // never empty, but moving
+        kgreeneye::lines::advance_clock_for_test(4000);
+        play_queue(fake_client, 1);
+        send_a("RAD1 slow");
+    }
+    check(g_chat_state.sent.size() == 7 && count_logs("sends none") == 1, "a slow queue that moves is not taken for a stuck one");
+    {
+        std::lock_guard lock(g_chat_state.mu);
+        g_chat_state.queue.clear();  // the world changed: Kiln drops what waited
+    }
+    kgreeneye::lines::advance_clock_for_test(60000);
+    send_a("RAD1 next world");
+    check(g_chat_state.sent.size() == 8, "lines dropped with their world are not taken for a stuck queue");
+
+    // 16. A mod whose hook of the function is Greeneye's own jump, in front of Kiln's chain: Kiln's own call of the function
+    // goes through that mod's code first. No line may go round in circles. (Last: the jump stays.)
+    setup_default_apis();
+    restart_lines();
+    char entry_hex[32];
+    std::snprintf(entry_hex, sizeof entry_hex, "%llx",
+                  static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(g_gf_state.entry.mem)));
+    SetEnvironmentVariableA("LINES_TEST_HOOK", entry_hex);
+    bool ok_jump = false;
+    const std::string jump_said = hot::StartMod(make_mod_dir(L"mod-jump", L"lines_mod.dll"), &ok_jump);
+    SetEnvironmentVariableA("LINES_TEST_HOOK", nullptr);
+    const ModHandleTable mod_jump = g_reg.slots[(std::max)(0, g_reg.count.load() - 1)];
+    if (!ok_jump) std::printf("mod-jump: %s\n", jump_said.c_str());
+    check(ok_jump, "a mod whose hook is Greeneye's own jump started");
+    if (ok_jump) {
+        send_a("RAD1 H");
+        mod_jump.send_line(g_gf_state.entry.fn(), fake_client, 0x78, 255, "/loot on", 8, 0x404, 0xF301u);
+        for (int i = 0; i < 5; ++i) play_queue(fake_client, 100);
+        check(mod_jump.qd_hook_calls->load() == 2, "the jump runs once for each line");
+        check(g_game_calls.load() == 2 && g_chat_state.queue.empty(), "with an own jump in front each line reaches the game once");
+        // Every caller looks like the mod with the jump from here, so that is the name in the log.
+        check(count_logs("own jump in front of Kiln's hook") == 1 && count_logs("mod-jump:") == 1,
+              "and the log names the mod with the jump, once");
+        const int before = g_game_calls.load();
+        send_from_exe(g_gf_state.entry.fn(), fake_client, 0x78, 255, "KILN 1", 6, 0x404, 0);  // a Kiln mod's line, sent by Kiln
+        for (int i = 0; i < 5; ++i) play_queue(fake_client, 100);
+        check(g_game_calls.load() == before + 1 && g_chat_state.send_calls == 0, "and a line Kiln itself sends does too");
+    }
 
     kgreeneye::lines::reset_for_test();
     hot::Stop();

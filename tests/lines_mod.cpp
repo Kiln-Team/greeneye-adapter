@@ -79,9 +79,11 @@ __declspec(noinline) void send_threaded(DispatchFn dispatch, void* client, uint8
 
 // Mimics Quick Deposit: hooks ui.dispatchCommand at priority 1 (NEWEST_FIRST), forwards incoming calls to its
 // continuation, and sends its own hidden lines directly through its continuation (bypassing the outermost wrapper).
+// As in the real mods (a lease that ends after it) the call is not the last thing the detour does: a tail call would hide
+// this DLL from what comes next.
 __declspec(noinline) void qd_hook(void* client, void* cmd) {
-    g_qd_hook_calls.fetch_add(1, std::memory_order_relaxed);
     if (DispatchFn orig = g_qd_orig.load(std::memory_order_acquire)) orig(client, cmd);
+    g_qd_hook_calls.fetch_add(1, std::memory_order_seq_cst);
 }
 
 void set_qd_orig(DispatchFn orig) { g_qd_orig.store(orig, std::memory_order_release); }
@@ -114,6 +116,13 @@ extern "C" __declspec(dllexport) const GreeneyeHot* GreeneyeModHot() { return &k
 GREENEYE_MOD_START {
     if (!host) return false;
     char buf[64] = {};
+    // Hooks the game's function through the host, as Quick Deposit does.
+    if (const DWORD k = GetEnvironmentVariableA("LINES_TEST_HOOK", buf, sizeof buf); k > 0 && k < sizeof buf) {
+        auto* target = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(std::strtoull(buf, nullptr, 16)));
+        void* orig = host->hook(target, reinterpret_cast<void*>(&qd_hook), 14, nullptr, 0);
+        if (!orig) return false;
+        g_qd_orig.store(reinterpret_cast<DispatchFn>(orig), std::memory_order_release);
+    }
     const DWORD n = GetEnvironmentVariableA("LINES_TEST_REG_PTR", buf, sizeof buf);
     if (n > 0 && n < sizeof buf) {
         const auto addr = static_cast<uintptr_t>(std::strtoull(buf, nullptr, 16));

@@ -38,6 +38,7 @@ void start(const Env& env);
 
 #ifdef GREENEYE_LINES_TEST
 void reset_for_test();
+void advance_clock_for_test(uint64_t ms);  // adds to the clock the queue is watched with
 #endif
 
 }  // namespace kgreeneye::lines

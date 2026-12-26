@@ -2021,4 +2021,12 @@ const char* ModOfAddress(uintptr_t at) noexcept
     return nullptr;
 }
 
+bool JumpBeforeKiln(uintptr_t target) noexcept
+{
+    AcquireSRWLockShared(&g_slotsLock);
+    const bool found = OwnJumpInFront(reinterpret_cast<const uint8_t*>(target));
+    ReleaseSRWLockShared(&g_slotsLock);
+    return found;
+}
+
 } // namespace hot

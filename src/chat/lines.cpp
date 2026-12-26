@@ -18,8 +18,9 @@
 #include <windows.h>
 #include <intrin.h>
 
-#include <map>
+#include <atomic>
 #include <mutex>
+#include <set>
 
 #include "host/greeneye_internal.h"
 #include "kiln/wrap.h"
@@ -84,6 +85,7 @@ void (*g_log)(const std::string& line) = nullptr;
 uint8_t g_cmd_id = 0;
 size_t g_len_offset = 0;
 size_t g_max_text = 0;
+uintptr_t g_dispatch = 0;  // ui.dispatchCommand
 
 DispatchFn g_outer_orig = nullptr;
 DispatchFn g_inner_orig = nullptr;
@@ -95,13 +97,48 @@ KilnHandle g_inner_handle = 0;
 // priority-1 hook on ui.dispatchCommand such as Quick Deposit).
 thread_local int t_entered = 0;
 
-struct ModLogState {
-    bool sent = false;
-    bool fallback = false;
-};
-
 std::mutex g_log_mu;
-std::map<std::string, ModLogState> g_mod_logs;
+std::set<std::string> g_logged;  // "<mod id> <what>": each thing is said once for each mod
+
+#ifdef GREENEYE_LINES_TEST
+std::atomic<uint64_t> g_clock_skew{0};
+uint64_t now_ms() noexcept { return GetTickCount64() + g_clock_skew.load(); }
+#else
+uint64_t now_ms() noexcept { return GetTickCount64(); }
+#endif
+
+// Watches that Kiln's queue moves. Kiln sends up to 8 lines a second from the game's UI loop; if it ever takes lines and
+// sends none (that loop or the client not where this game build has them), every mod's server part would look absent. So once
+// a line of ours has waited this long with nothing sent, the mods' own way is taken until the queue moves again. A line too
+// many on the own way costs nothing, a lost one does.
+constexpr uint64_t kStuckMs = 5000;
+
+class QueueWatch {
+public:
+    bool stuck(const KilnChatHiddenStatus& st) {
+        std::lock_guard lock(mu_);
+        if (waits_ && (!st.waiting || st.sent != sent_)) waits_ = false;
+        return waits_ && now_ms() - since_ > kStuckMs;
+    }
+    // A line went into the queue; `st` is the status from just before.
+    void queued(const KilnChatHiddenStatus& st) {
+        std::lock_guard lock(mu_);
+        if (waits_) return;
+        waits_ = true;
+        sent_ = st.sent;
+        since_ = now_ms();
+    }
+    void clear() {
+        std::lock_guard lock(mu_);
+        waits_ = false;
+    }
+
+private:
+    std::mutex mu_;
+    bool waits_ = false;
+    uint64_t sent_ = 0, since_ = 0;
+};
+QueueWatch g_queue;
 
 KilnStr kstr(const char* s) noexcept { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
@@ -153,30 +190,21 @@ ReadKind read_hidden_line(const void* cmd, char* out_buf, size_t buf_cap, size_t
     return ReadKind::Ok;
 }
 
-void note_sent(const char* mod_id) {
-    bool first = false;
-    {
-        std::lock_guard lock(g_log_mu);
-        auto& st = g_mod_logs[mod_id];
-        if (!st.sent) {
-            st.sent = true;
-            first = true;
+// Logs `line` under the mod's id, the first time only for this mod and `what`. Never throws: a line that is already in
+// Kiln's queue must not be sent again because the log had no memory.
+void note(const char* mod_id, const std::string& what, const std::string& line) noexcept {
+    try {
+        {
+            std::lock_guard lock(g_log_mu);
+            if (!g_logged.insert(std::string(mod_id) + " " + what).second) return;
         }
+        if (g_log) g_log(std::string(mod_id) + ": " + line);
+    } catch (...) {
     }
-    if (first && g_log) g_log(std::string(mod_id) + ": hidden chat lines go through kiln.chat");
 }
 
 void note_fallback(const char* mod_id, const std::string& reason) {
-    bool first = false;
-    {
-        std::lock_guard lock(g_log_mu);
-        auto& st = g_mod_logs[mod_id];
-        if (!st.fallback) {
-            st.fallback = true;
-            first = true;
-        }
-    }
-    if (first && g_log) g_log(std::string(mod_id) + ": hidden chat lines stay on the mod's own path (" + reason + ")");
+    note(mod_id, "fallback", "hidden chat lines stay on the mod's own path (" + reason + ")");
 }
 
 std::string status_reason(KilnResult rc, const KilnChatHiddenStatus& st) {
@@ -210,6 +238,12 @@ bool try_send(const char* mod_id, const void* cmd) noexcept {
         const char* why = nullptr;
         const ReadKind kind = read_hidden_line(cmd, buf, sizeof buf, &len, &why);
         if (kind == ReadKind::NotHidden) return false;
+        if (hot::JumpBeforeKiln(g_dispatch)) {
+            // Kiln's own call of the function runs that mod's code first, which comes back here as a line of that mod: it
+            // would go into Kiln's queue again, and never out.
+            note_fallback(mod_id, "a mod has its own jump in front of Kiln's hook of ui.dispatchCommand");
+            return false;
+        }
         if (kind == ReadKind::Invalid) {
             note_fallback(mod_id, why ? why : "unreadable chat command");
             return false;
@@ -220,7 +254,8 @@ bool try_send(const char* mod_id, const void* cmd) noexcept {
             return false;
         }
         if (channel_excluded(split.channel, &why)) {
-            note_fallback(mod_id, why ? why : "channel excluded");
+            const std::string channel(split.channel);
+            note(mod_id, channel, "hidden chat lines of " + channel + " stay on the mod's own path (" + why + ")");
             return false;
         }
         KilnChatHiddenStatus st{};
@@ -228,6 +263,10 @@ bool try_send(const char* mod_id, const void* cmd) noexcept {
         const KilnResult st_rc = g_chat->hidden_status(&st);
         if (st_rc != KILN_OK || st.client != KILN_CHAT_HIDDEN_WORKS) {
             note_fallback(mod_id, status_reason(st_rc, st));
+            return false;
+        }
+        if (g_queue.stuck(st)) {
+            note_fallback(mod_id, "kiln.chat takes lines and sends none");
             return false;
         }
         const KilnOwner owner = g_owner_of ? g_owner_of(std::string(mod_id)) : 0;
@@ -242,7 +281,8 @@ bool try_send(const char* mod_id, const void* cmd) noexcept {
             note_fallback(mod_id, send_reason(rc));
             return false;
         }
-        note_sent(mod_id);
+        g_queue.queued(st);
+        note(mod_id, "sent", "hidden chat lines go through kiln.chat");
         return true;
     } catch (...) {
         return false;
@@ -307,67 +347,82 @@ bool channel_excluded(std::string_view channel, const char** why) noexcept {
     // faster than kiln.chat's shared 8/s client pace and deep enough to starve other mods or overflow the 128-line
     // per-owner queue. Keep the whole channel on the mod's own path so pin order never mixes.
     if (channel == "/ummp1") {
-        if (why) *why = "channel /ummp1 exceeds kiln.chat's shared client pace";
+        if (why) *why = "they come faster than kiln.chat sends";
         return true;
     }
     if (why) *why = nullptr;
     return false;
 }
 
+#ifdef _WIN32
+namespace {
+
+// Puts both wrappers in. What it returns is why the lines stay as they are; null: they go through Kiln.
+const char* install(const Env& env) {
+    if (!env.api || !env.functions || !env.self || !env.owner_of) return "Kiln's services are not available";
+    if (env.api->size < offsetof(KilnApi, service) + sizeof(env.api->service) || !env.api->feature || !env.api->constant ||
+        !env.api->service)
+        return "this Kiln is too old";
+    if (!env.api->feature(kstr("chat.hidden"))) return "Kiln has no hidden chat lines on this game build";
+
+    int64_t cmd_id = 0, tail = 0;
+    if (env.api->constant(kstr("chat/cmd.send_chat"), &cmd_id) != KILN_OK ||
+        env.api->constant(kstr("chat/cmd.tail"), &tail) != KILN_OK || cmd_id <= 0 || cmd_id >= 256 || tail < 6 ||
+        tail - 4 != static_cast<int64_t>(KILN_CHAT_MAX_TEXT))
+        return "Kiln does not know the game's chat command on this game build";
+
+    const auto* chat = static_cast<const KilnChatApi*>(env.api->service(kstr(KILN_CHAT_SERVICE), KILN_CHAT_VERSION));
+    if (!chat || chat->header.size < offsetof(KilnChatApi, hidden_status) + sizeof(chat->hidden_status) ||
+        !chat->hidden_send || !chat->hidden_status)
+        return "this Kiln's kiln.chat sends no hidden lines";
+
+    const wrap::Fn wrap_fn = wrap::find(env.functions);
+    KilnGameFuncInfo info{};
+    info.size = sizeof info;
+    if (!wrap_fn || !env.functions->find || env.functions->find(kstr("ui.dispatchCommand"), &info) != KILN_OK ||
+        (info.state != KILN_GF_STATE_RESOLVED && info.state != KILN_GF_STATE_HOOKED) ||
+        !(info.modes & (KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE)))
+        return "Kiln cannot hook ui.dispatchCommand";
+
+    g_gf = env.functions;
+    g_owner_of = env.owner_of;
+    g_cmd_id = static_cast<uint8_t>(cmd_id);
+    g_len_offset = static_cast<size_t>(tail - 2);
+    g_max_text = static_cast<size_t>(tail - 4);
+    g_dispatch = info.address;
+    g_chat = chat;
+
+    KilnHookOrder outer{};
+    outer.size = sizeof outer;
+    outer.priority = INT32_MAX;
+    outer.label = kstr("greeneye:lines");
+    if (wrap_fn(env.self, info.stable_id, &outer, reinterpret_cast<void*>(&outer_dispatch),
+                reinterpret_cast<void**>(&g_outer_orig), &g_outer_handle) != KILN_OK) {
+        g_chat = nullptr;
+        return "Kiln refused the hook on ui.dispatchCommand";
+    }
+
+    KilnHookOrder inner{};
+    inner.size = sizeof inner;
+    inner.priority = 0;
+    inner.label = kstr("greeneye:lines-inner");
+    inner.flags = KILN_HOOK_NEWEST_FIRST;
+    if (wrap_fn(env.self, info.stable_id, &inner, reinterpret_cast<void*>(&inner_dispatch),
+                reinterpret_cast<void**>(&g_inner_orig), &g_inner_handle) != KILN_OK &&
+        g_log)
+        g_log("hidden chat lines: a mod that sends through its own hook keeps its own path (Kiln refused the second hook)");
+    return nullptr;
+}
+
+}  // namespace
+#endif
+
 void start(const Env& env) {
 #ifdef _WIN32
     try {
-        if (!env.api || !env.functions || !env.self || !env.owner_of) return;
-        if (env.api->size < offsetof(KilnApi, service) + sizeof(env.api->service) || !env.api->feature ||
-            !env.api->constant || !env.api->service)
-            return;
-        if (!env.api->feature(kstr("chat.hidden"))) return;
-
-        int64_t cmd_id = 0, tail = 0;
-        if (env.api->constant(kstr("chat/cmd.send_chat"), &cmd_id) != KILN_OK ||
-            env.api->constant(kstr("chat/cmd.tail"), &tail) != KILN_OK)
-            return;
-        if (cmd_id <= 0 || cmd_id >= 256 || tail < 6 || tail - 4 != static_cast<int64_t>(KILN_CHAT_MAX_TEXT)) return;
-
-        const auto* chat = static_cast<const KilnChatApi*>(env.api->service(kstr(KILN_CHAT_SERVICE), KILN_CHAT_VERSION));
-        if (!chat || chat->header.size < offsetof(KilnChatApi, hidden_status) + sizeof(chat->hidden_status) ||
-            !chat->hidden_send || !chat->hidden_status)
-            return;
-
-        const wrap::Fn wrap_fn = wrap::find(env.functions);
-        if (!wrap_fn || !env.functions->find) return;
-        KilnGameFuncInfo info{};
-        info.size = sizeof info;
-        if (env.functions->find(kstr("ui.dispatchCommand"), &info) != KILN_OK) return;
-        if (info.state != KILN_GF_STATE_RESOLVED && info.state != KILN_GF_STATE_HOOKED) return;
-        if (!(info.modes & (KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE))) return;
-
-        g_chat = chat;
-        g_gf = env.functions;
-        g_owner_of = env.owner_of;
         g_log = env.log;
-        g_cmd_id = static_cast<uint8_t>(cmd_id);
-        g_len_offset = static_cast<size_t>(tail - 2);
-        g_max_text = static_cast<size_t>(tail - 4);
-
-        KilnHookOrder outer_order{};
-        outer_order.size = sizeof outer_order;
-        outer_order.priority = INT32_MAX;
-        outer_order.label = kstr("greeneye:lines");
-        outer_order.flags = 0;
-        if (wrap_fn(env.self, info.stable_id, &outer_order, reinterpret_cast<void*>(&outer_dispatch),
-                    reinterpret_cast<void**>(&g_outer_orig), &g_outer_handle) != KILN_OK) {
-            g_chat = nullptr;
-            return;
-        }
-
-        KilnHookOrder inner_order{};
-        inner_order.size = sizeof inner_order;
-        inner_order.priority = 0;
-        inner_order.label = kstr("greeneye:lines-inner");
-        inner_order.flags = KILN_HOOK_NEWEST_FIRST;
-        wrap_fn(env.self, info.stable_id, &inner_order, reinterpret_cast<void*>(&inner_dispatch),
-                reinterpret_cast<void**>(&g_inner_orig), &g_inner_handle);
+        if (const char* why = install(env); why && g_log)
+            g_log(std::string("hidden chat lines stay on each mod's own path (") + why + ")");
     } catch (...) {
     }
 #else
@@ -376,6 +431,14 @@ void start(const Env& env) {
 }
 
 #ifdef GREENEYE_LINES_TEST
+void advance_clock_for_test(uint64_t ms) {
+#ifdef _WIN32
+    g_clock_skew += ms;
+#else
+    (void)ms;
+#endif
+}
+
 void reset_for_test() {
 #ifdef _WIN32
     if (g_gf && g_gf->unsubscribe) {
@@ -390,9 +453,11 @@ void reset_for_test() {
     g_log = nullptr;
     g_cmd_id = 0;
     g_len_offset = g_max_text = 0;
+    g_dispatch = 0;
     t_entered = 0;
+    g_queue.clear();
     std::lock_guard lock(g_log_mu);
-    g_mod_logs.clear();
+    g_logged.clear();
 #endif
 }
 #endif

@@ -129,4 +129,8 @@ void ReadForTest(const void* p, void* out, size_t n);
 // Lock-free lookup of the mod id whose loaded generation DLL (active or retired) covers `at`, else null.
 const char* ModOfAddress(uintptr_t at) noexcept;
 
+// Is a mod's hook of the function at `target` Greeneye's own jump in front of Kiln's? Then whatever calls the function, Kiln
+// too, runs that mod's code before Kiln's chain. Any thread that holds no lock of the hook owner.
+bool JumpBeforeKiln(uintptr_t target) noexcept;
+
 }  // namespace hot
