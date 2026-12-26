@@ -157,15 +157,15 @@
     },
     {
      "id": "ui.bindingRow",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.hintStyleInit",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.menuEntryMake",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -241,7 +241,7 @@
     },
     {
      "id": "ui.mapViewportUpdate",
-     "how": "used"
+     "how": "called"
     }
    ],
    "fields": [
@@ -430,23 +430,23 @@
    "functions": [
     {
      "id": "render.downloadCreate",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.downloadDestroy",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.downloadImage",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.downloadPop",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.passBegin",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.sceneTick",
@@ -454,23 +454,23 @@
     },
     {
      "id": "render.scopeBegin",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.scopeCommit",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.scopeEnd",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.scopePlan",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.scopePlanImage",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.terrainMarkDirty",
@@ -478,15 +478,15 @@
     },
     {
      "id": "render.ticketRelease",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.uploadRange",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.vertexLayoutCreate",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.viewDestroy",
@@ -598,15 +598,15 @@
     },
     {
      "id": "ui.image",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.meshAllocate",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.meshSubmit",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -632,7 +632,7 @@
     },
     {
      "id": "world.entityComponent",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -722,6 +722,252 @@
     "ui": 2
    },
    "draws": true
+  }
+ ],
+ "calls": [
+  {
+   "id": "markers.typeFilterSet",
+   "side": "client"
+  },
+  {
+   "id": "queries.voxelRay",
+   "side": "client"
+  },
+  {
+   "id": "quests.activeForMarker",
+   "side": "client"
+  },
+  {
+   "id": "quests.byId",
+   "side": "client"
+  },
+  {
+   "id": "render.createInstance",
+   "side": "client"
+  },
+  {
+   "id": "render.downloadCreate",
+   "side": "client"
+  },
+  {
+   "id": "render.downloadDestroy",
+   "side": "client"
+  },
+  {
+   "id": "render.downloadImage",
+   "side": "client"
+  },
+  {
+   "id": "render.downloadPop",
+   "side": "client"
+  },
+  {
+   "id": "render.instanceBind",
+   "side": "client"
+  },
+  {
+   "id": "render.instanceStage",
+   "side": "client"
+  },
+  {
+   "id": "render.instanceTransform",
+   "side": "client"
+  },
+  {
+   "id": "render.outlineInstance",
+   "side": "client"
+  },
+  {
+   "id": "render.outlineSetGroups",
+   "side": "client"
+  },
+  {
+   "id": "render.passBegin",
+   "side": "client"
+  },
+  {
+   "id": "render.removeInstances",
+   "side": "client"
+  },
+  {
+   "id": "render.scopeBegin",
+   "side": "client"
+  },
+  {
+   "id": "render.scopeCommit",
+   "side": "client"
+  },
+  {
+   "id": "render.scopeEnd",
+   "side": "client"
+  },
+  {
+   "id": "render.scopePlan",
+   "side": "client"
+  },
+  {
+   "id": "render.scopePlanImage",
+   "side": "client"
+  },
+  {
+   "id": "render.ticketRelease",
+   "side": "client"
+  },
+  {
+   "id": "render.uploadRange",
+   "side": "client"
+  },
+  {
+   "id": "render.vertexLayoutCreate",
+   "side": "client"
+  },
+  {
+   "id": "skills.uiLayerBegin",
+   "side": "client"
+  },
+  {
+   "id": "skills.uiLayerEnd",
+   "side": "client"
+  },
+  {
+   "id": "ui.bindingRow",
+   "side": "client"
+  },
+  {
+   "id": "ui.checkWidgetButton",
+   "side": "client"
+  },
+  {
+   "id": "ui.childFrame",
+   "side": "client"
+  },
+  {
+   "id": "ui.clipPop",
+   "side": "client"
+  },
+  {
+   "id": "ui.clipPush",
+   "side": "client"
+  },
+  {
+   "id": "ui.dialogInit",
+   "side": "client"
+  },
+  {
+   "id": "ui.dispatchCommand",
+   "side": "client"
+  },
+  {
+   "id": "ui.drawImageRef",
+   "side": "client"
+  },
+  {
+   "id": "ui.drawImageSubUv",
+   "side": "client"
+  },
+  {
+   "id": "ui.fillWidget",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameEnd",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameSetSize",
+   "side": "client"
+  },
+  {
+   "id": "ui.hintStyleInit",
+   "side": "client"
+  },
+  {
+   "id": "ui.image",
+   "side": "client"
+  },
+  {
+   "id": "ui.locaText",
+   "side": "client"
+  },
+  {
+   "id": "ui.mapCanvasDraw",
+   "side": "client"
+  },
+  {
+   "id": "ui.mapPulse",
+   "side": "client"
+  },
+  {
+   "id": "ui.mapViewFocus",
+   "side": "client"
+  },
+  {
+   "id": "ui.mapViewportUpdate",
+   "side": "client"
+  },
+  {
+   "id": "ui.menuEntryMake",
+   "side": "client"
+  },
+  {
+   "id": "ui.meshAllocate",
+   "side": "client"
+  },
+  {
+   "id": "ui.meshSubmit",
+   "side": "client"
+  },
+  {
+   "id": "ui.nativeTextDraw",
+   "side": "client"
+  },
+  {
+   "id": "ui.nativeTextLine",
+   "side": "client"
+  },
+  {
+   "id": "ui.nineSlice",
+   "side": "client"
+  },
+  {
+   "id": "ui.opacityPop",
+   "side": "client"
+  },
+  {
+   "id": "ui.opacityPush",
+   "side": "client"
+  },
+  {
+   "id": "ui.resolveAssetSpec",
+   "side": "client"
+  },
+  {
+   "id": "ui.textInputDialog",
+   "side": "client"
+  },
+  {
+   "id": "ui.uiScopeClose",
+   "side": "client"
+  },
+  {
+   "id": "ui.uiScopeOpen",
+   "side": "client"
+  },
+  {
+   "id": "weather.sampleAt",
+   "side": "client"
+  },
+  {
+   "id": "world.entityComponent",
+   "side": "client"
+  },
+  {
+   "id": "world.physicsRay",
+   "side": "client"
+  },
+  {
+   "id": "world.readOther",
+   "side": "client"
   }
  ],
  "inPlace": [

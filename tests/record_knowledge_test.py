@@ -31,23 +31,44 @@ def put(path, value):
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
-    ids = ["world.playerSystem", "ui.playStateUi", *knowledge.whole_list()]
-    put(root / "kiln/schema/registry/gameFunctions.json", {"entries": [{"id": i, "symbol": i + "Sym"} for i in ids]})
+    ids = ["world.playerSystem", "ui.playStateUi", "ui.dispatchCommand", "queries.voxelRay", "ui.button",
+           "render.sceneTick", *knowledge.whole_list()]
+    catalog_entries = []
+    for i in ids:
+        entry = {"id": i, "symbol": i + "Sym", "side": "both", "modes": ["call", "observe", "before", "after"]}
+        if i == "ui.dispatchCommand":
+            entry["side"] = "client"
+        elif i == "world.playerSystem":
+            entry["modes"] = ["observe"]
+        elif i == "ui.button":
+            entry["side"] = "client"
+            entry["modes"] = ["call"]
+        elif i == "render.sceneTick":
+            entry["side"] = "client"
+        catalog_entries.append(entry)
+    put(root / "kiln/schema/registry/gameFunctions.json", {"entries": catalog_entries})
+    put(root / "functions/portion1.json", [
+        {"id": "ui.button", "modes": ["call"], "mods": ["some-mod"]},
+        {"id": "world.playerSystem", "modes": ["observe"], "mods": ["some-mod"]},
+        {"id": "render.sceneTick", "modes": ["call", "observe", "before"], "mods": ["some-mod"]},
+    ])
     put(root / "kiln/schema/registry/playerState.json",
         {"registry": "playerState", "kind": "instance",
          "fields": [{"name": "attributes", "fields": [{"name": "stamina"}]}, {"name": "velocity", "fields": [{"name": "x"}]},
-                    {"name": "level"}]})
+                    {"name": "airJumpsUsed"}, {"name": "updraftUsed"}, {"name": "gliderBlocked"}, {"name": "level"}]})
     put(root / "kiln/schema/registry/fog.json", {"registry": "fog", "fields": [{"name": "thickness"}]})  # a definition
     put(root / "audit/some-mod.json", [
         {"id": "some-mod/1", "kind": "hook", "side": "client", "game": {"symbol": "world.playerSystem"}},
         {"id": "some-mod/2", "kind": "state-write", "side": "client", "game": {"symbol": "a field"}},
+        {"id": "some-mod/3", "kind": "call", "side": "client", "game": {"symbol": "ui.dispatchCommand"}},
+        {"id": "some-mod/4", "kind": "call", "side": "server", "game": {"symbol": "queries.voxelRay"}},
     ])
-    put(root / "ref/some-mod/mod.json", {"id": "some-mod", "name": "Some Mod", "version": "2.0"})
+    put(root / "ref/some-mod/mod.json", {"id": "some-mod", "name": "Some Mod", "version": "2.0", "side": "both"})
 
     def run(features, fns="{}", *extra, more=""):
         put(root / "features.py",
             f"from knowledge_features import F, Mod\n{more}\n"
-            f"MODS = [Mod('some-mod', 'some-mod/mod.json', features=[{features}], fns={fns}, notes=['A note.'])]\n"
+            f"MODS = [Mod('some-mod', 'some-mod/mod.json', short='some-mod', features=[{features}], fns={fns}, notes=['A note.'])]\n"
             "SHARED = {}\n")
         return subprocess.run(
             [sys.executable, "-I", "-B", str(TOOLS / "knowledge.py"), "--audit", str(root / "audit"), "--functions",
@@ -59,8 +80,9 @@ with tempfile.TemporaryDirectory() as tmp:
         check(run_.returncode != 0 and words in run_.stderr, f"{what}: {run_.returncode} {run_.stderr.strip()[-200:]}")
 
     stamina = "('playerState.attributes.stamina', 'writes in place')"
-    good = f"F('Sprints without stamina', '1-2', fields=[{stamina}], writes=['stamina'])"
-    result = run(good)
+    good = (f"F('Sprints without stamina', '1-2', fields=[{stamina}], writes=['stamina']), "
+            "F('Sends chat and casts rays', '3-4', also=['ui.*', 'render.*'])")
+    result = run(good, "{}", more="HOOK_ONLY_ALSO = {('some-mod', 'render.sceneTick')}")
     check(result.returncode == 0, "a right audit: " + result.stderr[-300:])
     if result.returncode == 0:
         doc = json.loads((root / "out/some-mod.json").read_text())
@@ -70,34 +92,68 @@ with tempfile.TemporaryDirectory() as tmp:
               and feature["functions"] == [{"id": "world.playerSystem", "how": "hooked"}]
               and feature["fields"] == [{"ref": "playerState.attributes.stamina", "how": "writes in place"}],
               f"what it writes: {doc}")
+        # Calls keep each row's side (never promoting a client call to 'both' in a mixed feature), include callable 'also'
+        # entries, and leave out hook-only / non-call entries.
+        check(doc.get("calls") == [
+            {"id": "queries.voxelRay", "side": "server"},
+            {"id": "ui.button", "side": "client"},
+            {"id": "ui.dispatchCommand", "side": "client"},
+        ], f"calls with exact sides and no hook-only functions: {doc.get('calls')}")
+        f1_fns = {x["id"]: x["how"] for x in doc["features"][1]["functions"]}
+        check(f1_fns.get("ui.button") == "called" and f1_fns.get("render.sceneTick") == "used",
+              f"called vs hook-only also: {f1_fns}")
         text = (root / "out/T.md").read_text()
         check("Some Mod" in text and "A note." in text and "Hook on `world.playerSystem`." in text
-              and "by name | A Kiln hook on that function | 1 |" in text, "the page")
+              and "by name | A Kiln hook on that function | 1 |" in text
+              and "Nothing here has been tried in the running game yet." in text, "the page")
         check(doc["inPlace"] == [{"ref": "playerState[*].attributes.stamina", "side": "client"}], f"in place: {doc}")
-        check(run(good, "{}", "--check").returncode == 0, "--check on fresh files")
+        check(run(good, "{}", "--check", more="HOOK_ONLY_ALSO = {('some-mod', 'render.sceneTick')}").returncode == 0,
+              "--check on fresh files")
         put(root / "out/some-mod.json", "{}\n")
-        stops(run(good, "{}", "--check"), "not up to date", "--check on a changed file")
+        stops(run(good, "{}", "--check", more="HOOK_ONLY_ALSO = {('some-mod', 'render.sceneTick')}"),
+              "not up to date", "--check on a changed file")
 
-    more = ("('playerState.velocity.x', 'writes in place'), ('fog.thickness', 'writes in place'), "
-            "('playerState.level', 'reads')")
-    result = run(f"F('Sprints', '1-2', fields=[{stamina}, {more}], writes=['stamina'])")
+    more = ("('playerState.velocity.x', 'writes in place'), ('playerState.airJumpsUsed', 'writes in place'), "
+            "('playerState.updraftUsed', 'writes in place'), ('playerState.gliderBlocked', 'writes in place'), "
+            "('fog.thickness', 'writes in place'), ('playerState.level', 'reads')")
+    result = run(f"F('Sprints', '1-2', fields=[{stamina}, {more}], writes=['stamina']), F('Calls', '3-4')")
     check(result.returncode == 0, "several fields: " + result.stderr[-300:])
     if result.returncode == 0:
         doc = json.loads((root / "out/some-mod.json").read_text())
-        check([x["ref"] for x in doc["inPlace"]] == ["playerState[*].attributes.stamina", "playerState[*].velocity.x"],
-              f"only what it writes of a thing in the world: {doc['inPlace']}")
+        check([x["ref"] for x in doc["inPlace"]] == [
+            "playerState[*].airJumpsUsed", "playerState[*].attributes.stamina", "playerState[*].gliderBlocked",
+            "playerState[*].updraftUsed", "playerState[*].velocity.x"],
+            f"only what it writes of a thing in the world: {doc['inPlace']}")
 
     stops(run(good, "{1: ['world.playerSystems']}"), "not a function Kiln lists", "a wrong function name")
     stops(run(good.replace("attributes.stamina", "attributes.stanima")), "not a registry field", "a wrong registry ref")
-    stops(run("F('x', '1')"), "no feature holds row(s) [2]", "a row left out")
-    stops(run("F('x', '1-3')"), "which has none", "a row that is not there")
-    stops(run("F('x', '1-2', writes=['x']), F('y', '2')"), "in two features", "a row twice")
-    stops(run("F('x', '1-2')"), "does not say what it writes", "a write without a name")
-    stops(run("F('x', '1-2', writes=['x'], quiet=True)"), "is quiet and touches the game", "a hook left off the page")
+    stops(run("F('x', '1'), F('y', '3-4')"), "no feature holds row(s) [2]", "a row left out")
+    stops(run("F('x', '1-5')"), "which has none", "a row that is not there")
+    stops(run("F('x', '1-2', writes=['x']), F('y', '2-4')"), "in two features", "a row twice")
+    stops(run("F('x', '1-2'), F('y', '3-4')"), "does not say what it writes", "a write without a name")
+    stops(run("F('x', '1-2', writes=['x'], quiet=True), F('y', '3-4')"), "is quiet and touches the game", "a hook left off the page")
+
+    # A call row whose audit side contradicts Kiln's catalog side must stop loudly.
+    put(root / "audit/some-mod.json", [
+        {"id": "some-mod/1", "kind": "hook", "side": "client", "game": {"symbol": "world.playerSystem"}},
+        {"id": "some-mod/2", "kind": "state-write", "side": "client", "game": {"symbol": "a field"}},
+        {"id": "some-mod/3", "kind": "call", "side": "server", "game": {"symbol": "ui.dispatchCommand"}},
+        {"id": "some-mod/4", "kind": "call", "side": "server", "game": {"symbol": "queries.voxelRay"}},
+    ])
+    stops(run(good, "{}"), "client-only in Kiln", "a call row contradicting Kiln's side")
+
+    # Restore audit for the rest of the checks.
+    put(root / "audit/some-mod.json", [
+        {"id": "some-mod/1", "kind": "hook", "side": "client", "game": {"symbol": "world.playerSystem"}},
+        {"id": "some-mod/2", "kind": "state-write", "side": "client", "game": {"symbol": "a field"}},
+        {"id": "some-mod/3", "kind": "call", "side": "client", "game": {"symbol": "ui.dispatchCommand"}},
+        {"id": "some-mod/4", "kind": "call", "side": "server", "game": {"symbol": "queries.voxelRay"}},
+    ])
 
     # What the audit's kind or address does not say: calls inside a function, another kind, nothing of the game's.
-    result = run("F('Looks', '1'), F('Counts', '2')", more="KINDS = {'some-mod/1': 'redirect'}\nINSIDE = ['some-mod/1']\n"
-                                                           "NOT_THE_GAMES = {'about the mod\\'s own things': ['some-mod/2']}")
+    result = run("F('Looks', '1'), F('Counts', '2'), F('Calls', '3-4')",
+                 more="KINDS = {'some-mod/1': 'redirect'}\nINSIDE = ['some-mod/1']\n"
+                      "NOT_THE_GAMES = {'about the mod\\'s own things': ['some-mod/2']}")
     check(result.returncode == 0, "rows set right by hand: " + result.stderr[-300:])
     if result.returncode == 0:
         doc, text = json.loads((root / "out/some-mod.json").read_text()), (root / "out/T.md").read_text()
@@ -127,6 +183,52 @@ with tempfile.TemporaryDirectory() as tmp:
         check(False, "a new function the catalog lacks")
     except SystemExit as error:
         check("world.gone" in str(error), "a new function the catalog lacks")
+
+# Check every real knowledge/*.json against Kiln's synced instance registry fields (tools/sync-kiln.sh) and call rules.
+REPO = TOOLS.parent
+instance_file = REPO / "sdk/instance_fields.txt"
+check(instance_file.is_file(), "sdk/instance_fields.txt exists (synced by tools/sync-kiln.sh)")
+if instance_file.is_file():
+    valid_fields = {line.strip() for line in instance_file.read_text().splitlines() if line.strip() and not line.startswith("#")}
+    check(len(valid_fields) > 50, f"synced instance fields count: {len(valid_fields)}")
+    docs = {p.stem: json.loads(p.read_text()) for p in sorted((REPO / "knowledge").glob("*.json"))}
+    check(len(docs) == 12, f"12 knowledge files: {len(docs)}")
+    in_place_refs = {}
+    for stem, doc in docs.items():
+        refs = []
+        for entry in doc.get("inPlace", []):
+            ref = entry.get("ref", "")
+            side = entry.get("side", "")
+            stripped = ref.replace("[*]", "")
+            check(stripped in valid_fields and side in ("client", "server", "both"),
+                  f"{stem}: invalid inPlace entry {entry}")
+            refs.append(ref)
+        in_place_refs[stem] = set(refs)
+        calls = doc.get("calls", [])
+        if stem != "hd-map":
+            check(len(calls) > 0, f"{stem}: has top-level calls list")
+        ids_seen = [c["id"] for c in calls]
+        check(ids_seen == sorted(set(ids_seen)), f"{stem}: calls are sorted and unique")
+        for c in calls:
+            check(c.get("side") in ("client", "server", "both"), f"{stem}: call side valid {c}")
+            if doc["side"] == "client":
+                check(c["side"] == "client", f"{stem}: client-only mod never lists non-client call {c}")
+            if c["id"] == "ui.dispatchCommand":
+                check(c["side"] == "client", f"{stem}: ui.dispatchCommand is client-only, got {c}")
+    check({"playerState[*].airJumpsUsed", "playerState[*].updraftUsed"} <= in_place_refs["air-time"],
+          f"air-time declares airJumpsUsed and updraftUsed: {sorted(in_place_refs['air-time'])}")
+    check("playerState[*].gliderBlocked" in in_place_refs["map-teleport"],
+          f"map-teleport declares gliderBlocked: {sorted(in_place_refs['map-teleport'])}")
+    check(not in_place_refs["deshrouded"], "deshrouded does not put definition fog.* in inPlace")
+    # Hook-only functions from portion*.json must not appear in calls.
+    check("world.playerSystem" not in {c["id"] for c in docs["air-time"].get("calls", [])},
+          "air-time calls excludes hook-only world.playerSystem")
+    check("render.brickTreeCreate" not in {c["id"] for c in docs["town-portal"].get("calls", [])}
+          and "render.memoryAllocate" not in {c["id"] for c in docs["town-portal"].get("calls", [])},
+          "town-portal calls excludes hook-only render.brickTreeCreate and render.memoryAllocate")
+    check("render.sceneTick" not in {c["id"] for c in docs["unlock-map-markers"].get("calls", [])}
+          and "render.viewDestroy" not in {c["id"] for c in docs["unlock-map-markers"].get("calls", [])},
+          "unlock-map-markers calls excludes hook-only render.sceneTick and render.viewDestroy")
 
 found = list(knowledge_match.addresses("client 0x10 / server 0x20 (was 0x99), 0x30", "client"))
 check(found == [("client", 0x10), ("server", 0x20), ("server", 0x30)], f"addresses: {found}")

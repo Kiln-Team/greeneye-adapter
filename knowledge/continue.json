@@ -248,5 +248,67 @@
     "lookup": 2
    }
   }
+ ],
+ "calls": [
+  {
+   "id": "ui.closeServerBrowser",
+   "side": "client"
+  },
+  {
+   "id": "ui.dispatchCommand",
+   "side": "client"
+  },
+  {
+   "id": "ui.errorRespond",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameEnd",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameSetSize",
+   "side": "client"
+  },
+  {
+   "id": "ui.joinServer",
+   "side": "client"
+  },
+  {
+   "id": "ui.locaText",
+   "side": "client"
+  },
+  {
+   "id": "ui.mainMenuEntry",
+   "side": "client"
+  },
+  {
+   "id": "ui.nativeTextDraw",
+   "side": "client"
+  },
+  {
+   "id": "ui.nativeTextLine",
+   "side": "client"
+  },
+  {
+   "id": "ui.playSelectTile",
+   "side": "client"
+  },
+  {
+   "id": "ui.playSelectTileTexts",
+   "side": "client"
+  },
+  {
+   "id": "ui.pushTextCommand",
+   "side": "client"
+  },
+  {
+   "id": "ui.uiScopeClose",
+   "side": "client"
+  },
+  {
+   "id": "ui.uiScopeOpen",
+   "side": "client"
+  }
  ]
 }

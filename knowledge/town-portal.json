@@ -55,8 +55,12 @@
      "how": "called"
     },
     {
+     "id": "world.teleportLanding",
+     "how": "a call inside it redirected"
+    },
+    {
      "id": "world.entityComponent",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -148,7 +152,7 @@
     },
     {
      "id": "world.waterDispenserToggle",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -183,43 +187,43 @@
     },
     {
      "id": "ui.bindingRow",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.createDynamicTexture",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.drawImageColour",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.drawImageRef",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.fillWidget",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.frameSetSize",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.hintRow",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.hintStyleInit",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.image",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.nineSlice",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -240,11 +244,11 @@
    "functions": [
     {
      "id": "vfx.destroyInstance",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "vfx.setSettings",
-     "how": "used"
+     "how": "called"
     }
    ]
   },
@@ -310,11 +314,11 @@
     },
     {
      "id": "render.bindingLayoutCreate",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.bindingLayoutRelease",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.brickTreeCreate",
@@ -326,31 +330,31 @@
     },
     {
      "id": "render.copyImage",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.createInstance",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.depthPassBegin",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.descriptorSet",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.downloadCreate",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.downloadImage",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.downloadPop",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.fogTilesCreate",
@@ -358,43 +362,43 @@
     },
     {
      "id": "render.groupCreate",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.groupDestroy",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.groupPose",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.importImage",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.instanceBind",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.instanceFlag",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.instanceTransform",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.mapVertices",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.markerBegin",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.markerEnd",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.memoryAllocate",
@@ -402,59 +406,59 @@
     },
     {
      "id": "render.passBegin",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.passEnd",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.removeInstances",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.sceneEnvironment",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.sceneReady",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.scopeBegin",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.scopeCommit",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.scopeEnd",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.scopePlan",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.scopePlanImage",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.terrainRequest",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.ticketRelease",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.vertexLayoutCreate",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.viewUpdate",
-     "how": "used"
+     "how": "called"
     }
    ],
    "unnamed": 7,
@@ -552,6 +556,232 @@
     "ui": 2
    },
    "draws": true
+  }
+ ],
+ "calls": [
+  {
+   "id": "queries.voxelRay",
+   "side": "both"
+  },
+  {
+   "id": "queries.waterInside",
+   "side": "both"
+  },
+  {
+   "id": "render.bindingLayoutCreate",
+   "side": "client"
+  },
+  {
+   "id": "render.bindingLayoutRelease",
+   "side": "client"
+  },
+  {
+   "id": "render.copyImage",
+   "side": "client"
+  },
+  {
+   "id": "render.createInstance",
+   "side": "client"
+  },
+  {
+   "id": "render.depthPassBegin",
+   "side": "client"
+  },
+  {
+   "id": "render.descriptorSet",
+   "side": "client"
+  },
+  {
+   "id": "render.downloadCreate",
+   "side": "client"
+  },
+  {
+   "id": "render.downloadImage",
+   "side": "client"
+  },
+  {
+   "id": "render.downloadPop",
+   "side": "client"
+  },
+  {
+   "id": "render.groupCreate",
+   "side": "client"
+  },
+  {
+   "id": "render.groupDestroy",
+   "side": "client"
+  },
+  {
+   "id": "render.groupPose",
+   "side": "client"
+  },
+  {
+   "id": "render.importImage",
+   "side": "client"
+  },
+  {
+   "id": "render.instanceBind",
+   "side": "client"
+  },
+  {
+   "id": "render.instanceFlag",
+   "side": "client"
+  },
+  {
+   "id": "render.instanceTransform",
+   "side": "client"
+  },
+  {
+   "id": "render.mapVertices",
+   "side": "client"
+  },
+  {
+   "id": "render.markerBegin",
+   "side": "client"
+  },
+  {
+   "id": "render.markerEnd",
+   "side": "client"
+  },
+  {
+   "id": "render.passBegin",
+   "side": "client"
+  },
+  {
+   "id": "render.passEnd",
+   "side": "client"
+  },
+  {
+   "id": "render.removeInstances",
+   "side": "client"
+  },
+  {
+   "id": "render.sceneEnvironment",
+   "side": "client"
+  },
+  {
+   "id": "render.sceneReady",
+   "side": "client"
+  },
+  {
+   "id": "render.scopeBegin",
+   "side": "client"
+  },
+  {
+   "id": "render.scopeCommit",
+   "side": "client"
+  },
+  {
+   "id": "render.scopeEnd",
+   "side": "client"
+  },
+  {
+   "id": "render.scopePlan",
+   "side": "client"
+  },
+  {
+   "id": "render.scopePlanImage",
+   "side": "client"
+  },
+  {
+   "id": "render.terrainRequest",
+   "side": "client"
+  },
+  {
+   "id": "render.ticketRelease",
+   "side": "client"
+  },
+  {
+   "id": "render.vertexLayoutCreate",
+   "side": "client"
+  },
+  {
+   "id": "render.viewUpdate",
+   "side": "client"
+  },
+  {
+   "id": "ui.bindingRow",
+   "side": "client"
+  },
+  {
+   "id": "ui.createDynamicTexture",
+   "side": "client"
+  },
+  {
+   "id": "ui.dispatchCommand",
+   "side": "client"
+  },
+  {
+   "id": "ui.drawImageColour",
+   "side": "client"
+  },
+  {
+   "id": "ui.drawImageRef",
+   "side": "client"
+  },
+  {
+   "id": "ui.fillWidget",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameSetSize",
+   "side": "client"
+  },
+  {
+   "id": "ui.hintRow",
+   "side": "client"
+  },
+  {
+   "id": "ui.hintStyleInit",
+   "side": "client"
+  },
+  {
+   "id": "ui.image",
+   "side": "client"
+  },
+  {
+   "id": "ui.locaText",
+   "side": "client"
+  },
+  {
+   "id": "ui.nineSlice",
+   "side": "client"
+  },
+  {
+   "id": "vfx.destroyInstance",
+   "side": "client"
+  },
+  {
+   "id": "vfx.setSettings",
+   "side": "client"
+  },
+  {
+   "id": "world.currentEntityId",
+   "side": "both"
+  },
+  {
+   "id": "world.entityComponent",
+   "side": "both"
+  },
+  {
+   "id": "world.notifyTeleport",
+   "side": "both"
+  },
+  {
+   "id": "world.physicsRay",
+   "side": "client"
+  },
+  {
+   "id": "world.queuePush",
+   "side": "both"
+  },
+  {
+   "id": "world.waterDispenserAdd",
+   "side": "both"
+  },
+  {
+   "id": "world.waterDispenserToggle",
+   "side": "both"
   }
  ]
 }

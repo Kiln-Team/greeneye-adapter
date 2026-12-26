@@ -75,19 +75,19 @@
     },
     {
      "id": "ui.closeKeyboard",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.editTextSet",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.frameSetSize",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.nineSlice",
-     "how": "used"
+     "how": "called"
     }
    ],
    "unnamed": 1,
@@ -173,23 +173,23 @@
     },
     {
      "id": "render.instanceBind",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.instanceTransform",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.removeInstances",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "render.sdfDelete",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.projectToScreen",
-     "how": "used"
+     "how": "called"
     }
    ],
    "unnamed": 1,
@@ -222,19 +222,19 @@
     },
     {
      "id": "ui.dialogInit",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.drawImageRef",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.drawListImage",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.drawListNineSlice",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -262,11 +262,11 @@
     },
     {
      "id": "world.entityComponent",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "world.entityRecord",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -351,6 +351,92 @@
     "ui": 2
    },
    "draws": true
+  }
+ ],
+ "calls": [
+  {
+   "id": "render.createInstance",
+   "side": "client"
+  },
+  {
+   "id": "render.instanceBind",
+   "side": "client"
+  },
+  {
+   "id": "render.instanceTransform",
+   "side": "client"
+  },
+  {
+   "id": "render.outlineSetGroups",
+   "side": "client"
+  },
+  {
+   "id": "render.removeInstances",
+   "side": "client"
+  },
+  {
+   "id": "render.sdfDelete",
+   "side": "client"
+  },
+  {
+   "id": "ui.chestFooter",
+   "side": "client"
+  },
+  {
+   "id": "ui.closeKeyboard",
+   "side": "client"
+  },
+  {
+   "id": "ui.dialogInit",
+   "side": "client"
+  },
+  {
+   "id": "ui.dispatchCommand",
+   "side": "client"
+  },
+  {
+   "id": "ui.drawImageRef",
+   "side": "client"
+  },
+  {
+   "id": "ui.drawListImage",
+   "side": "client"
+  },
+  {
+   "id": "ui.drawListNineSlice",
+   "side": "client"
+  },
+  {
+   "id": "ui.editTextSet",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameSetSize",
+   "side": "client"
+  },
+  {
+   "id": "ui.locaText",
+   "side": "client"
+  },
+  {
+   "id": "ui.nineSlice",
+   "side": "client"
+  },
+  {
+   "id": "ui.projectToScreen",
+   "side": "client"
+  },
+  {
+   "id": "world.entityComponent",
+   "side": "client"
+  },
+  {
+   "id": "world.entityRecord",
+   "side": "client"
+  },
+  {
+   "id": "world.readOther",
+   "side": "client"
   }
  ]
 }

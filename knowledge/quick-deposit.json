@@ -91,15 +91,15 @@
     },
     {
      "id": "world.entityComponent",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "world.knowledgeOps",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "world.spatialQuery",
-     "how": "used"
+     "how": "called"
     }
    ],
    "fields": [
@@ -181,7 +181,7 @@
     },
     {
      "id": "ui.nineSlice",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -341,6 +341,48 @@
     "ui": 2
    },
    "draws": true
+  }
+ ],
+ "calls": [
+  {
+   "id": "chat.chatLogAdd",
+   "side": "client"
+  },
+  {
+   "id": "items.quickStack",
+   "side": "both"
+  },
+  {
+   "id": "render.outlineSetGroups",
+   "side": "client"
+  },
+  {
+   "id": "ui.dispatchCommand",
+   "side": "client"
+  },
+  {
+   "id": "ui.locaText",
+   "side": "client"
+  },
+  {
+   "id": "ui.nineSlice",
+   "side": "client"
+  },
+  {
+   "id": "world.entityComponent",
+   "side": "both"
+  },
+  {
+   "id": "world.knowledgeOps",
+   "side": "both"
+  },
+  {
+   "id": "world.readOther",
+   "side": "client"
+  },
+  {
+   "id": "world.spatialQuery",
+   "side": "both"
   }
  ],
  "inPlace": [

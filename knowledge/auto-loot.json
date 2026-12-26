@@ -60,11 +60,11 @@
     },
     {
      "id": "world.entityComponent",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "world.entityRecord",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -168,59 +168,59 @@
     },
     {
      "id": "ui.bindingRow",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.button",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.closeKeyboard",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.dialogInit",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.fancyBox",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.fillWidget",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.hintStyleInit",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.image",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.imageAspect",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.itemIcon",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.locaText",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.nineSlice",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.projectToScreen",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "ui.slider",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -265,15 +265,15 @@
     },
     {
      "id": "vfx.destroyInstance",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "vfx.setSettings",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "world.physicsRay",
-     "how": "used"
+     "how": "called"
     }
    ],
    "kinds": {
@@ -372,6 +372,116 @@
     "ui": 2
    },
    "draws": true
+  }
+ ],
+ "calls": [
+  {
+   "id": "chat.chatLogAdd",
+   "side": "both"
+  },
+  {
+   "id": "gameplay.emitEvent",
+   "side": "both"
+  },
+  {
+   "id": "queries.voxelRay",
+   "side": "client"
+  },
+  {
+   "id": "ui.bindingRow",
+   "side": "client"
+  },
+  {
+   "id": "ui.button",
+   "side": "client"
+  },
+  {
+   "id": "ui.closeKeyboard",
+   "side": "client"
+  },
+  {
+   "id": "ui.dialogInit",
+   "side": "client"
+  },
+  {
+   "id": "ui.dispatchCommand",
+   "side": "client"
+  },
+  {
+   "id": "ui.fancyBox",
+   "side": "client"
+  },
+  {
+   "id": "ui.fillWidget",
+   "side": "client"
+  },
+  {
+   "id": "ui.hintStyleInit",
+   "side": "client"
+  },
+  {
+   "id": "ui.image",
+   "side": "client"
+  },
+  {
+   "id": "ui.imageAspect",
+   "side": "client"
+  },
+  {
+   "id": "ui.itemIcon",
+   "side": "client"
+  },
+  {
+   "id": "ui.locaText",
+   "side": "client"
+  },
+  {
+   "id": "ui.nineSlice",
+   "side": "client"
+  },
+  {
+   "id": "ui.projectToScreen",
+   "side": "client"
+  },
+  {
+   "id": "ui.slider",
+   "side": "client"
+  },
+  {
+   "id": "vfx.createInstance",
+   "side": "client"
+  },
+  {
+   "id": "vfx.destroyInstance",
+   "side": "client"
+  },
+  {
+   "id": "vfx.setSettings",
+   "side": "client"
+  },
+  {
+   "id": "world.currentEntityId",
+   "side": "both"
+  },
+  {
+   "id": "world.entityComponent",
+   "side": "both"
+  },
+  {
+   "id": "world.entityRecord",
+   "side": "both"
+  },
+  {
+   "id": "world.knowledgeOps",
+   "side": "both"
+  },
+  {
+   "id": "world.physicsRay",
+   "side": "client"
+  },
+  {
+   "id": "world.spatialQuery",
+   "side": "both"
   }
  ]
 }

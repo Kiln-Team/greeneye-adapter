@@ -49,6 +49,13 @@ KINDS = {
 INSIDE = ["embervale-teleport/032", "embervale-teleport/033", "embervale-teleport/052", "embervale-teleport/054",
           "embervale-teleport/056", "embervale-teleport/058", "embervale-teleport/060", "hollow-halls-progression/016",
           "hollow-halls-progression/017", "town-portals/003", "town-portals/004"]
+# Functions in portion*.json whose Kiln entry includes "call" mode, but this mod only hooks them (verified in ref/).
+HOOK_ONLY_ALSO = {
+    ("town-portals", "render.brickTreeCreate"),   # ref/town-portals-enshrouded/src/portal_scene_probe.cpp:6146
+    ("town-portals", "render.memoryAllocate"),    # ref/town-portals-enshrouded/src/portal_scene_probe.cpp:914
+    ("worst-map", "render.sceneTick"),            # ref/worst-map-mod-enshrouded/src/hd_pool.inl:350
+    ("worst-map", "render.viewDestroy"),          # ref/worst-map-mod-enshrouded/src/hd_pool.inl:351
+}
 
 
 VELOCITY = [(f"playerState.velocity.{axis}", "writes in place") for axis in "xyz"]
@@ -71,8 +78,9 @@ MODS = [
         F("Stamina and mana never run out while gliding or air jumping", "18",
           fields=[("playerState.attributes.stamina", "writes in place"), ("playerState.attributes.mana", "writes in place")],
           writes=["stamina", "mana"], field_rows="18"),
-        F("The next flight starts with all your air jumps and updrafts again", "19", writes=["jump state"],
-          own="Kiln has no field for the jump counter and the updraft flag"),
+        F("The next flight starts with all your air jumps and updrafts again", "19",
+          fields=[("playerState.airJumpsUsed", "writes in place"), ("playerState.updraftUsed", "writes in place")],
+          writes=["jump state"], field_rows="19"),
         F("A longer countdown above the world border", "20-21", fields=[("playerState.outsideCountdown", "writes in place")],
           writes=["the countdown"], also=["world.playerSystem"]),
         F("Dive, steer tighter, glide slower, boost, loop and hover, with the speed reaching your character", "22-28",
@@ -137,9 +145,10 @@ MODS = [
           own="Kiln's teleport moves a player at once, this waits for the ground and can bring you back"),
         F("Stays under the world's ceiling and knows the ground far away", "50-51"),
         F("No fall damage and a slower fall while you travel, and your glider afterwards", "52-60",
-          fields=[("playerState.pendingFallDamage", "writes in place"), ("playerState.velocity.y", "writes in place")],
-          writes=["fall damage", "falling speed", "the glider"], own="Kiln has no field for a player's glider block",
-          field_rows="53,55,59"),
+          fields=[("playerState.pendingFallDamage", "writes in place"), ("playerState.gliderBlocked", "writes in place"),
+                  ("playerState.velocity.y", "writes in place")],
+          writes=["fall damage", "falling speed", "the glider"],
+          field_rows="53,55,57,59"),
         F("Developer tools in test builds", "63", quiet=True),
     ], fns={
         43: ["world.currentEntityId"], 44: ["world.markWritten"], 45: ["world.queuePush"],
