@@ -23,6 +23,19 @@ def summarize_mod(mod: dict) -> dict:
     }
 
 
+def summarize_adapter_places(run: dict) -> list[dict]:
+    """Normalized adapter-owned places (no addresses) sorted for deterministic comparison."""
+    items = []
+    for p in run.get("adapterPlaces") or []:
+        items.append({
+            "function": p.get("function", ""),
+            "kind": p.get("kind", ""),
+            "links": int(p.get("links", 0)),
+        })
+    items.sort(key=lambda x: (x["function"], x["kind"], x["links"]))
+    return items
+
+
 def compare_run(run: dict, expected: dict) -> tuple[bool, list[str]]:
     diffs: list[str] = []
     mode = run.get("mode", "?")
@@ -34,6 +47,15 @@ def compare_run(run: dict, expected: dict) -> tuple[bool, list[str]]:
     if unacc:
         sample = ", ".join(f"{u.get('rva')}({u.get('bytes')}B)" for u in unacc[:5])
         diffs.append(f"[{mode}] {len(unacc)} unaccounted .text change(s): {sample}")
+
+    actual_adp = summarize_adapter_places(run)
+    exp_adp = sorted(
+        [{"function": p.get("function", ""), "kind": p.get("kind", ""), "links": int(p.get("links", 0))}
+         for p in (expected.get("adapter") or [])],
+        key=lambda x: (x["function"], x["kind"], x["links"]),
+    )
+    if actual_adp != exp_adp:
+        diffs.append(f"[{mode}] adapter places {actual_adp} != expected {exp_adp}")
 
     actual_mods = {m["id"]: summarize_mod(m) for m in (run.get("report") or {}).get("mods") or []}
     exp_mods = expected.get("mods") or {}
@@ -104,13 +126,19 @@ def make_expected(all_run: dict, solo_runs: dict, reload_run: dict | None) -> di
             }
         return out
 
-    doc = {"format": 1, "all": {"mods": mod_map(all_run)}, "solo": {}}
+    doc = {
+        "format": 1,
+        "adapter": summarize_adapter_places(all_run),
+        "all": {"mods": mod_map(all_run)},
+        "solo": {},
+    }
     for mid, run in sorted(solo_runs.items()):
         mm = mod_map(run)
         if mid in mm:
             doc["solo"][mid] = mm[mid]
     if reload_run:
         doc["hotReload"] = {
+            "adapter": summarize_adapter_places(reload_run),
             "reloaded": sorted((reload_run.get("hotReload") or {}).get("reloaded") or []),
             "mods": mod_map(reload_run),
         }
@@ -154,7 +182,10 @@ def main() -> int:
     exp = json.loads(args.expected.read_text())
     all_diffs: list[str] = []
 
-    ok, diffs = compare_run(all_run, exp.get("all") or {})
+    shared_adapter = exp.get("adapter") or []
+    all_exp = dict(exp.get("all") or {})
+    all_exp.setdefault("adapter", shared_adapter)
+    ok, diffs = compare_run(all_run, all_exp)
     all_diffs.extend(diffs)
 
     exp_solo = exp.get("solo") or {}
@@ -162,11 +193,14 @@ def main() -> int:
         if mid not in solo_runs:
             all_diffs.append(f"[solo:{mid}] missing run")
             continue
-        ok_s, diffs_s = compare_run(solo_runs[mid], {"mods": {mid: exp_solo[mid]}} if mid in exp_solo else {"mods": {}})
+        solo_exp = {"mods": {mid: exp_solo[mid]} if mid in exp_solo else {}, "adapter": shared_adapter}
+        ok_s, diffs_s = compare_run(solo_runs[mid], solo_exp)
         all_diffs.extend(diffs_s)
 
     if reload_run and "hotReload" in exp:
-        ok_r, diffs_r = compare_run(reload_run, exp["hotReload"])
+        rel_exp = dict(exp["hotReload"])
+        rel_exp.setdefault("adapter", shared_adapter)
+        ok_r, diffs_r = compare_run(reload_run, rel_exp)
         all_diffs.extend(diffs_r)
         got_rel = sorted((reload_run.get("hotReload") or {}).get("reloaded") or [])
         want_rel = sorted(exp["hotReload"].get("reloaded") or [])

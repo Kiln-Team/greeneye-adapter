@@ -346,6 +346,27 @@ class RehearsalCheckTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertTrue(any("unaccounted" in ln.lower() for ln in lines))
 
+    def test_adapter_places_match_and_mismatch(self):
+        run = self._sample_run()
+        run["adapterPlaces"] = [{"function": "ui.dispatchCommand", "kind": "wrap", "links": 2, "rva": "+0x9999"}]
+        expected_ok = {
+            "adapter": [{"function": "ui.dispatchCommand", "kind": "wrap", "links": 2}],
+            "mods": {
+                "sample-mod": {
+                    "status": "started",
+                    "routes": {"function": 2, "named call": 1},
+                    "codeChanges": 1,
+                }
+            },
+        }
+        ok, lines = rehearsal_check.compare_run(run, expected_ok)
+        self.assertTrue(ok, "\n".join(lines))
+
+        expected_bad = dict(expected_ok, adapter=[])
+        ok2, lines2 = rehearsal_check.compare_run(run, expected_bad)
+        self.assertFalse(ok2)
+        self.assertTrue(any("adapter places" in ln for ln in lines2))
+
 
 if __name__ == "__main__":
     unittest.main()
