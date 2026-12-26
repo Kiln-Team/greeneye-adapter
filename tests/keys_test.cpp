@@ -1170,6 +1170,22 @@ static void test_rare_questions(LoadedMod& modA) {
     input::keys::step();
     check(modA.key_state(VK_ESCAPE) == 0, "rare: queue still says down right after the release, no late press");
 
+    // Tapped so quickly that it is up before Kiln lets go; the thread that asks has not read its messages yet, the UI thread
+    // has nothing in its own queue.
+    clean();
+    set_kiln_state(true, true);
+    run_frames(20);
+    g_fk.async_val[VK_ESCAPE].store(1);
+    g_fk.sync_val[VK_ESCAPE].store(0x8000);
+    set_kiln_state(false, false);
+    input::keys::step();
+    check(modA.key_state(VK_ESCAPE) == 0, "rare: a tap for Kiln is no late press in GetKeyState");
+    run_frames(20);
+    g_fk.sync_val[VK_ESCAPE].store(0);
+    check(modA.key_state(VK_ESCAPE) == 0, "rare: the queue has caught up");
+    g_fk.set_down(VK_ESCAPE, true, true, false);
+    check(static_cast<uint16_t>(modA.key_state(VK_ESCAPE)) == 0x8000u, "rare: the next press after the tap counts");
+
     // Looking at the withheld keys leaves the "pressed since the last question" bit of all others alone.
     g_fk.set_down('Q', false, true, false);
     run_frames(20);
@@ -1256,6 +1272,26 @@ static void test_text_field(LoadedMod& modA, const KilnUiApi& ui) {
     input::keys::test_reset();
     g_fk.clear();
     input::keys::test_set_backend(nullptr);
+}
+
+// Without kiln.ui (a server, an older Kiln) a mod talks to Windows itself.
+static void test_without_ui(LoadedMod& modA, const KilnUiApi& ui) {
+    input::use(nullptr);
+    g_ui_capturing = g_ui_keys_blocked = true;
+    HWND hwnd = make_window_w();
+    ModConfig cfg{};
+    cfg.id = 61;
+    cfg.log = &g_log;
+    modA.config(&cfg);
+    check(modA.subclass(hwnd, false) && reinterpret_cast<WNDPROC>(GetWindowLongPtrW(hwnd, GWLP_WNDPROC)) == modA.proc(),
+          "no-ui: Windows holds the mod's own procedure");
+    g_log.clear();
+    SendMessageW(hwnd, WM_KEYDOWN, 'N', 0);
+    check(g_log.count_who(61, WM_KEYDOWN) == 1, "no-ui: nothing is withheld");
+    check(modA.restore_if_top(hwnd, false), "no-ui: the mod takes it out again");
+    DestroyWindow(hwnd);
+    input::use(&ui);
+    set_kiln_state(false, false);
 }
 
 // ---- Test 6: one press that comes twice, presses nobody saw the end of ---------------------------
@@ -1617,6 +1653,7 @@ int main() {
     test_message_hooks(modA, modB);
     test_rare_questions(modA);
     test_text_field(modA, ui);
+    test_without_ui(modA, ui);
     test_press_twins(modA);
     test_install_while_held(modA);
     test_wndproc_loops(modA, modB);

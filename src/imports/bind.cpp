@@ -13,6 +13,7 @@
 #include "../record.h"
 #ifdef _WIN32
 #include "../input/keys.h"
+#include "../input/state.h"
 #include "../input/window.h"
 #endif
 #include "hook.h"
@@ -41,6 +42,10 @@ void (*g_read)(const void*, void*, size_t) = nullptr;
 
 // At the game's exit the loader lock is held and other threads are gone, maybe with a lock of ours or Kiln's: only pass through.
 bool watching() { return !g_shutting_down || !g_shutting_down(); }
+#ifdef _WIN32
+// Without kiln.ui (a server, an older Kiln) there is nothing to withhold: the mods talk to Windows itself.
+bool filtering() { return input::available() && watching(); }
+#endif
 
 bool own_process(HANDLE process) { return process == GetCurrentProcess() || GetProcessId(process) == GetCurrentProcessId(); }
 
@@ -174,7 +179,7 @@ struct Thunks {
     static BOOL WINAPI Flush(HANDLE process, LPCVOID at, SIZE_T n) { return flush(static_cast<int>(I), process, at, n); }
     static HHOOK WINAPI WindowsHookA(int hook, HOOKPROC fn, HINSTANCE module, DWORD thread) {
 #ifdef _WIN32
-        const HHOOK h = (watching() && !t_stopped)
+        const HHOOK h = (filtering() && !t_stopped)
                             ? input::window::set_windows_hook(hook, fn, module, thread, false, g_self)
                             : SetWindowsHookExA(hook, fn, module, thread);
 #else
@@ -185,7 +190,7 @@ struct Thunks {
     }
     static HHOOK WINAPI WindowsHookW(int hook, HOOKPROC fn, HINSTANCE module, DWORD thread) {
 #ifdef _WIN32
-        const HHOOK h = (watching() && !t_stopped)
+        const HHOOK h = (filtering() && !t_stopped)
                             ? input::window::set_windows_hook(hook, fn, module, thread, true, g_self)
                             : SetWindowsHookExW(hook, fn, module, thread);
 #else
@@ -245,26 +250,26 @@ std::array<std::atomic<size_t>, kCallers> g_caller_mod{};
 template <size_t C>
 struct CallerThunks {
     static LONG_PTR WINAPI WindowLongA(HWND window, int index, LONG_PTR value) {
-        const LONG_PTR before = (watching() && !t_stopped)
+        const LONG_PTR before = (filtering() && !t_stopped)
                                     ? input::window::set_window_long_ptr(static_cast<uint32_t>(C + 1), window, index, value, false)
                                     : SetWindowLongPtrA(window, index, value);
         if (index == GWLP_WNDPROC) listens(g_caller_mod[C].load(std::memory_order_acquire));
         return before;
     }
     static LONG_PTR WINAPI WindowLongW(HWND window, int index, LONG_PTR value) {
-        const LONG_PTR before = (watching() && !t_stopped)
+        const LONG_PTR before = (filtering() && !t_stopped)
                                     ? input::window::set_window_long_ptr(static_cast<uint32_t>(C + 1), window, index, value, true)
                                     : SetWindowLongPtrW(window, index, value);
         if (index == GWLP_WNDPROC) listens(g_caller_mod[C].load(std::memory_order_acquire));
         return before;
     }
     static LONG_PTR WINAPI GetWindowLongA(HWND window, int index) {
-        return (watching() && !t_stopped)
+        return (filtering() && !t_stopped)
                    ? input::window::get_window_long_ptr(static_cast<uint32_t>(C + 1), window, index, false)
                    : GetWindowLongPtrA(window, index);
     }
     static LONG_PTR WINAPI GetWindowLongW(HWND window, int index) {
-        return (watching() && !t_stopped)
+        return (filtering() && !t_stopped)
                    ? input::window::get_window_long_ptr(static_cast<uint32_t>(C + 1), window, index, true)
                    : GetWindowLongPtrW(window, index);
     }
@@ -288,11 +293,11 @@ std::array<CallerTable, sizeof...(C)> caller_tables(std::index_sequence<C...>) {
 const std::array<CallerTable, kCallers> g_caller_tables = caller_tables(std::make_index_sequence<kCallers>{});
 
 BOOL WINAPI UnhookHook(HHOOK hook) {
-    return (watching() && !t_stopped) ? input::window::unhook_windows_hook(hook) : UnhookWindowsHookEx(hook);
+    return (filtering() && !t_stopped) ? input::window::unhook_windows_hook(hook) : UnhookWindowsHookEx(hook);
 }
-SHORT WINAPI AsyncKeyState(int vk) { return watching() ? input::keys::async_key_state(vk) : GetAsyncKeyState(vk); }
-SHORT WINAPI KeyState(int vk) { return watching() ? input::keys::key_state(vk) : GetKeyState(vk); }
-BOOL WINAPI KeyboardState(PBYTE out) { return watching() ? input::keys::keyboard_state(out) : GetKeyboardState(out); }
+SHORT WINAPI AsyncKeyState(int vk) { return filtering() ? input::keys::async_key_state(vk) : GetAsyncKeyState(vk); }
+SHORT WINAPI KeyState(int vk) { return filtering() ? input::keys::key_state(vk) : GetKeyState(vk); }
+BOOL WINAPI KeyboardState(PBYTE out) { return filtering() ? input::keys::keyboard_state(out) : GetKeyboardState(out); }
 #else
 struct CallerTable {};
 #endif
@@ -326,8 +331,8 @@ void* ours(const std::string& name, const Table* t, const CallerTable* c) {
     if (name == "GetModuleHandleW") return p(&ModuleHandleW);
     if (name == "GetModuleHandleExA") return p(&ModuleHandleExA);
     if (name == "GetModuleHandleExW") return p(&ModuleHandleExW);
-    if (name == "GetProcAddress" && input::g_wrap_joy_get_pos_ex) return p(&ProcAddress);
     if (!t) return nullptr;
+    if (name == "GetProcAddress" && input::g_wrap_joy_get_pos_ex) return p(&ProcAddress);
     if (name == "VirtualProtect") return t->protect;
     if (name == "VirtualProtectEx") return t->protectEx;
     if (name == "WriteProcessMemory") return t->write;

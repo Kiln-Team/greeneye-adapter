@@ -902,6 +902,15 @@ void run_joy_scenario() {
     call_joy(winmm, 0, &ji, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
     check(ji.dwButtons == 0x0004u && ji.dwButtonNumber == 1, "joy [tail-release]: button works again once released");
 
+    // A mod past the watched ones (the 65th) talks to Windows itself.
+    bool ok_far = false;
+    ModHandle far_mod = start_mod(root / L"mods", "mod-far", "Mod 65", L"pad_mod_b.dll", kgreeneye::imports::kWatched, &ok_far);
+    void* far_joy = nullptr;
+    if (ok_far)
+        reinterpret_cast<decltype(call_joy)>(GetProcAddress(far_mod.current(), "PadModCallJoy"))(
+            winmm, 0, &ji, &far_joy, nullptr, nullptr, nullptr, nullptr, nullptr);
+    check(ok_far && far_joy == real_joy, "joy: an unwatched mod gets Windows' own joyGetPosEx");
+
     // 4. The map mod's question "is a pad in use?" (its first reading is the pad at rest, any axis more than 12000 away
     //    counts): a pad on the table with triggers that rest at 0 is never in use, whenever Kiln's page opens and closes.
     struct MapMod {

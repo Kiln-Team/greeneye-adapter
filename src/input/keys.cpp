@@ -77,7 +77,8 @@ BOOL call_keyboard(PBYTE out) noexcept {
 
 // Runs once when a domain leaves the blocked state: latches every key in the domain that is still physically or
 // queue-down (e.g. Esc closing Kiln's menu or Enter submitting chat) and drains GetAsyncKeyState's bit 0 for taps
-// made while Kiln held the input.
+// made while Kiln held the input. A tapped key is up already, but a thread that is behind with its messages may still
+// read it as down (GetKeyState): it stays withheld there until step() or the thread's own answer says it is up.
 void snapshot_domain(Domain& d, bool mouse) noexcept {
     const DWORD err = ::GetLastError();
     uint64_t async_down[4]{};
@@ -88,10 +89,11 @@ void snapshot_domain(Domain& d, bool mouse) noexcept {
     auto inspect = [&](int vk) noexcept {
         const auto u = static_cast<unsigned>(vk);
         const uint64_t bit = uint64_t{1} << (u & 63);
-        const bool ad = (call_async(vk) & 0x8000) != 0;
+        const SHORT now = call_async(vk);
+        const bool ad = (now & 0x8000) != 0;
         const bool sd = have_ks ? ((ks[u] & 0x80u) != 0) : ((call_key(vk) & 0x8000) != 0);
         if (ad) async_down[u >> 6] |= bit;
-        if (ad || sd) {
+        if (ad || sd || (now & 1)) {
             sync_down[u >> 6] |= bit;
             g_up_since[u].store(0, std::memory_order_relaxed);
         }
