@@ -9,6 +9,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
@@ -23,6 +24,7 @@
 #include "input/window.h"
 #include "record.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_ui_widgets.h"
 
 using namespace kgreeneye;
 
@@ -47,6 +49,18 @@ static KilnResult KILN_CALL fake_ui_status(KilnUiStatus* out) {
     return KILN_OK;
 }
 static bool KILN_CALL fake_ui_mod_keys_blocked() { return g_ui_keys_blocked.load(std::memory_order_acquire); }
+
+// kiln.ui.widgets: what the last drawn frame said.
+static std::atomic<uint64_t> g_drawn_frame{0};
+static std::atomic<bool> g_text_active{false};
+static std::atomic<int> g_widgets_asked{0};
+static KilnResult KILN_CALL fake_widgets_input(KilnUiWidgetsInput* out) {
+    if (!out || out->size < sizeof(KilnUiWidgetsInput)) return KILN_ERR_INVALID_ARGUMENT;
+    ++g_widgets_asked;
+    out->flags = KILN_UI_INPUT_LIVE | (g_text_active.load() ? KILN_UI_INPUT_TEXT_ACTIVE : 0u);
+    out->frame = g_drawn_frame.load();
+    return KILN_OK;
+}
 
 // Advances past state.cpp's 1-tick cache so the new Kiln state is visible immediately.
 static void set_kiln_state(bool capturing, bool keys_blocked) {
@@ -1165,6 +1179,85 @@ static void test_rare_questions(LoadedMod& modA) {
     input::keys::test_set_backend(nullptr);
 }
 
+// A text field of a Kiln window that leaves mouse and controller to the game (kiln.ui.widgets).
+static void test_text_field(LoadedMod& modA, const KilnUiApi& ui) {
+    const input::keys::Backend backend{&fake_async_key, &fake_key_state, &fake_keyboard_state};
+    input::keys::test_set_backend(&backend);
+    input::keys::test_reset();
+    g_fk.clear();
+    set_kiln_state(false, false);
+    KilnUiWidgetsApi widgets{};
+    widgets.header.size = sizeof widgets;
+    widgets.header.version = KILN_UI_WIDGETS_VERSION;
+    widgets.input = &fake_widgets_input;
+    // Kiln draws for `ms` milliseconds; the game's UI frames go on meanwhile.
+    auto draw = [](DWORD ms) {
+        for (const ULONGLONG end = GetTickCount64() + ms; GetTickCount64() < end; Sleep(5)) {
+            ++g_drawn_frame;
+            input::keys::step();
+        }
+    };
+    auto tap = [&](int vk) {  // a fresh press: does the mod get it?
+        g_fk.set_down(vk, true, true, false);
+        const bool got = (modA.async_key(vk) & 0x8000) != 0;
+        g_fk.set_down(vk, false);
+        (void)modA.async_key(vk);
+        return got;
+    };
+
+    input::use(&ui, &widgets);
+    g_text_active = false;
+    draw(60);
+    check(tap('K') && tap(VK_LBUTTON), "text: Kiln draws, no text field in use: keys are the mod's");
+    g_text_active = true;
+    draw(60);
+    check(!tap('K') && !tap(VK_RETURN), "text: typing into a Kiln window's field, keys are withheld");
+    check(tap(VK_LBUTTON) && !input::captured(), "text: mouse and controller stay the game's and the mods'");
+    g_text_active = false;
+    draw(60);
+    check(tap('K'), "text: field left, keys are the mod's again");
+
+    // The window closes with its field in use: nothing is drawn any more, the last frame's flag stays.
+    g_text_active = true;
+    draw(60);
+    check(!tap('K'), "text-stale: typing");
+    run_frames(400);
+    check(tap('K') && tap(VK_RETURN), "text-stale: the last window closed while typing, the mod's keys live again");
+    // Kiln drew at some time since anybody looked, and has stopped: no proof that somebody types.
+    Sleep(400);
+    ++g_drawn_frame;
+    check(tap('K'), "text-stale: an old frame nobody saw counts for nothing");
+    run_frames(60);
+    check(tap('K'), "text-stale: nor does it later");
+
+    // Asked at most once per clock tick, and not at all while kiln.ui itself says that the keys are Kiln's.
+    draw(40);
+    set_kiln_state(false, false);
+    g_widgets_asked = 0;
+    const ULONGLONG from = GetTickCount64();
+    for (int i = 0; i < 2000; ++i) (void)modA.async_key('K');
+    const ULONGLONG ticks = GetTickCount64() - from;
+    check(g_widgets_asked.load() >= 1 && static_cast<ULONGLONG>(g_widgets_asked.load()) <= ticks + 1, "text: asked once per clock tick");
+    set_kiln_state(false, true);
+    g_widgets_asked = 0;
+    check(modA.async_key('K') == 0 && g_widgets_asked.load() == 0, "text: not asked while kiln.ui says blocked");
+    set_kiln_state(false, false);
+
+    // A shorter table of an older Kiln, and none at all: as before.
+    widgets.header.size = offsetof(KilnUiWidgetsApi, input);
+    input::use(&ui, &widgets);
+    g_widgets_asked = 0;
+    draw(60);
+    check(tap('K') && g_widgets_asked.load() == 0, "text: a kiln.ui.widgets without input is not asked");
+    input::use(&ui);
+    draw(60);
+    check(tap('K') && g_widgets_asked.load() == 0, "text: without kiln.ui.widgets nothing changes");
+    g_text_active = false;
+    input::keys::test_reset();
+    g_fk.clear();
+    input::keys::test_set_backend(nullptr);
+}
+
 // ---- Test 6: one press that comes twice, presses nobody saw the end of ---------------------------
 
 static void test_press_twins(LoadedMod& modA) {
@@ -1523,6 +1616,7 @@ int main() {
     test_wndproc_chains(modA, modB, modAGen2);
     test_message_hooks(modA, modB);
     test_rare_questions(modA);
+    test_text_field(modA, ui);
     test_press_twins(modA);
     test_install_while_held(modA);
     test_wndproc_loops(modA, modB);

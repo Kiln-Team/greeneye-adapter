@@ -37,6 +37,7 @@
 #include "record.h"
 #include "report/live.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_ui_widgets.h"
 
 namespace kgreeneye {
 namespace {
@@ -450,7 +451,7 @@ void start(bool hooks) {
     const auto say = [](const std::string& line) { Log("%s", line.c_str()); };
     if (g_side == KILN_SIDE_CLIENT) {
         const auto* ui = static_cast<const KilnUiApi*>(H.api->service(kcompat::kstr(KILN_UI_SERVICE), 1));
-        input::use(ui);
+        input::use(ui, static_cast<const KilnUiWidgetsApi*>(H.api->service(kcompat::kstr(KILN_UI_WIDGETS_SERVICE), 1)));
         watch_input(ui);
         lines::start({H.api, g_gf, H.owner, &gate_owner_of, say});
     }
