@@ -320,7 +320,7 @@ static int start_adapter() {
     api.subscribe_world_tick = &k_tick;
     api.service = &k_service;
     static KilnNativeContext ctx{};
-    ctx.size = sizeof ctx;
+    ctx.size = KILN_NATIVE_CONTEXT_V1_SIZE;  // the part every Kiln fills; the adapter uses nothing after it
     ctx.abi_version = KILN_NATIVE_ABI_VERSION;
     ctx.phase = KILN_NATIVE_PHASE_BOOT;
     ctx.side = KILN_SIDE_CLIENT;
