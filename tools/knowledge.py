@@ -256,9 +256,7 @@ class Maker:
                 self.known_function(name, where)
                 target = self.catalog_by_id.get(name, {})
                 if "call" not in target.get("modes", []):
-                    # Autoloot calls this internal test directly. uses::only_noted records the denial.
-                    if not (where == "auto-loot" and name == "players.buttonHeld" and target.get("stability") == "internal"):
-                        fail(f"{where}: {name} has no call mode")
+                    fail(f"{where}: {name} has no call mode")
                 side = target.get("side", "both")
                 eff = intersect_side(entry["side"], side)
                 if not eff:
@@ -416,8 +414,8 @@ class Maker:
             "a jump like Greeneye Loader's. “Noted with Kiln” means that Kiln's Gate records the place and the mod's name.",
             "",
             "For each started mod the adapter uses a list of functions found in its source. It asks Kiln to prepare "
-            "`advanced` and `service` functions on the appropriate tick (`prepare_call`). The report lists "
-            "`internal` functions without logging them to Kiln. When the mod writes an instance field directly, "
+            "each of them in the mod's name on the appropriate tick (`prepare_call`), so Kiln knows who uses it. "
+            "When the mod writes an instance field directly, "
             "the adapter declares that field to Kiln (`declare_in_place`). A declaration describes a possible write.",
             "",
             "Kiln can send hidden chat lines that reach the server unchanged. The mod still handles the replies. "

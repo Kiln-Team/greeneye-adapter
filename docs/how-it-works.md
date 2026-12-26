@@ -28,7 +28,7 @@ All hooks on one function form a chain, whoever made them. A detour still gets i
 
 ## What Kiln hears about
 
-- **Functions a mod calls.** The adapter has a list per mod, made from its source. Kiln prepares the `advanced` and `service` functions on the right tick (`prepare_call`). The report lists `internal` functions without a line in Kiln's log.
+- **Functions a mod calls.** The adapter has a list per mod, made from its source. Kiln prepares each of them in the mod's name on the right tick (`prepare_call`), so `kiln/state/hooks.json` lists the mod as a user of it. Kiln's log names the first eight per mod and counts the rest.
 - **Values a mod writes.** Where a mod writes something Kiln has a field for, such as stamina, velocity, the map's zoom or an inventory slot, the adapter declares that field (`declare_in_place`). The write stays the mod's own.
 - **Code a mod changes by itself.** The adapter sits in the mod's import table (`VirtualProtect`, `WriteProcessMemory` and others) and writes down who changed what.
 - **The start.** Each start is noted for Kiln's crash guard, as kiln-greeneye does it.

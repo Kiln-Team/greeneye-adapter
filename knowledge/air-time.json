@@ -215,7 +215,7 @@
     },
     {
      "id": "players.buttonHeld",
-     "how": "used"
+     "how": "called"
     },
     {
      "id": "players.gravity",
@@ -626,6 +626,10 @@
   },
   {
    "id": "items.attrFind",
+   "side": "client"
+  },
+  {
+   "id": "players.buttonHeld",
    "side": "client"
   },
   {

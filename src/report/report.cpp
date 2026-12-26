@@ -265,7 +265,6 @@ json mod_row(const Header& header, const Mod& mod, const record::Snapshot& recor
         json rows = json::array();
         for (const auto& [fn, u] : mod_used) {
             json row = {{"function", fn}, {"bound", u->bound}};
-            if (u->internal) row["internal"] = true;
             if (!u->why.empty()) row["why"] = u->why;
             rows.push_back(std::move(row));
         }
@@ -304,7 +303,7 @@ void note_used(const UsedFunction& u) {
         const auto key = std::make_pair(u.mod, u.function);
         auto it = g_used.find(key);
         if (it != g_used.end()) {
-            if (it->second.bound == u.bound && it->second.why == u.why && it->second.internal == u.internal) return;
+            if (it->second.bound == u.bound && it->second.why == u.why) return;
             it->second = u;
         } else {
             if (g_used.size() >= kMaxUsed) return;
@@ -402,15 +401,11 @@ std::string line(const json& mod) {
         text += "; " + std::to_string(n) + (n == 1 ? " code patch" : " code patches");
     if (refused) text += "; " + std::to_string(refused) + " refused";
     if (const json used = mod.value("usedFunctions", json::array()); !used.empty()) {
-        size_t told = 0, internal = 0;
-        for (const json& u : used) {
-            if (u.value("bound", false)) ++told;
-            else if (u.value("internal", false)) ++internal;
-        }
-        const size_t not_taken = used.size() - told - internal;
+        size_t told = 0;
+        for (const json& u : used) told += u.value("bound", false);
+        const size_t not_taken = used.size() - told;
         std::vector<std::string> parts;
         if (told) parts.push_back((told == used.size() ? "" : std::to_string(told) + " ") + "told to Kiln");
-        if (internal) parts.push_back(std::to_string(internal) + " internal");
         if (not_taken) parts.push_back(std::to_string(not_taken) + " refused");
         text += "; calls " + count(used.size(), "function") + " itself (" + list(parts, ", ") + ")";
     }

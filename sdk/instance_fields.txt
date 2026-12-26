@@ -65,8 +65,10 @@ itemState.powerScale
 itemState.rarity
 localAudio.live
 localAudio.voiceVolume
+localCamera.far
 localCamera.fov
 localCamera.leases
+localCamera.near
 localCamera.position.x
 localCamera.position.y
 localCamera.position.z
@@ -84,6 +86,8 @@ localPlayer.crosshair.y
 localPlayer.crosshair.z
 localPlayer.entity
 localPlayer.session
+localRender.lights.reach.max
+localRender.lights.reach.min
 localRender.outlines
 localRender.overlayOpen
 localScreen.playing

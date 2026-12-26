@@ -34,23 +34,12 @@ struct Pending {
     uint32_t stable_id = 0;
     uintptr_t listed = 0;  // the address Kiln lists for it
     When when = When::Client;
-    std::string only_noted;  // not empty: Kiln isn't asked, this is why
 };
 
 std::mutex g_mu;
 Env g_env{};
 std::vector<Pending> g_pending;
 KilnHandle g_client_tick = 0, g_server_tick = 0;
-
-// The one place that decides which functions Kiln isn't asked for. Kiln writes a line to its log for each mod and function
-// below the advanced tier, and it has no quiet way: about 200 internal functions would bury the log. They are in
-// greeneye-adapter.json all the same. Once Kiln has a quiet way this function goes.
-const char* only_noted(const KilnGameFuncInfo& f) {
-    if (f.stability != KILN_GF_STABILITY_INTERNAL) return nullptr;
-    if (!(f.modes & KILN_GF_MODE_CALL)) return "Kiln does not allow calling it";
-    if (f.state != KILN_GF_STATE_RESOLVED && f.state != KILN_GF_STATE_HOOKED) return "unavailable in this build";
-    return "internal function (left out of Kiln's log to keep it readable)";
-}
 
 std::string why_refused(KilnResult rc) {
     switch (static_cast<int>(rc)) {
@@ -71,10 +60,6 @@ std::string why_refused(KilnResult rc) {
 
 // Asks Kiln for one function in its mod's name and writes down what came of it. False: the wrong thread after all.
 bool ask(const Env& env, const Pending& p) {
-    if (!p.only_noted.empty()) {
-        report::note_used({p.mod, p.id, false, p.only_noted, true});
-        return true;
-    }
     uintptr_t target = 0;
     const KilnResult rc = env.functions->prepare_call(p.owner, p.stable_id, 0, 0, &target);
     if (rc == KILN_ERR_WRONG_THREAD) return false;
@@ -168,24 +153,19 @@ void start_calls(const Env& env, const std::vector<ModCalls>& mods) {
                              gf->header.size >= offsetof(KilnGateFunctionsApi, prepare_call) + sizeof(gf->prepare_call) &&
                              gf->prepare_call;
         std::vector<Pending> list;
-        // Why `id` won't be asked for; null: it is in the list, or written down already.
+        // Why `id` won't be asked for; null: it is in the list.
         auto refusal = [&](const std::string& mod, const std::string& id, bool hosted) -> const char* {
             if (!can_ask) return "this Kiln does not take the functions a mod calls";
             KilnGameFuncInfo f{};
             f.size = sizeof f;
             if (gf->find(KilnStr{id.data(), id.size()}, &f) != KILN_OK) return "not listed by Kiln";
             if (f.side && !(f.side & (env.server ? KILN_GF_SIDE_SERVER : KILN_GF_SIDE_CLIENT))) return "wrong side";
-            const char* noted = only_noted(f);
-            if (noted && !hosted) {
-                report::note_used({mod, id, false, noted, true});
-                return nullptr;
-            }
             const KilnOwner owner = env.owner_of ? env.owner_of(mod) : 0;
             if (!owner) return "no Kiln owner for the mod";
             const When when = hosted ? When::Hosted
                               : env.server || f.thread == KILN_GF_THREAD_SERVER_TICK ? When::Server
                                                                                      : When::Client;
-            list.push_back({mod, id, owner, f.stable_id, f.address, when, noted ? noted : ""});
+            list.push_back({mod, id, owner, f.stable_id, f.address, when});
             return nullptr;
         };
         for (const ModCalls& m : mods) {

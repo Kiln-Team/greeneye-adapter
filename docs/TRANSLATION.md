@@ -5,7 +5,7 @@ Edit the inputs to `tools/knowledge.py` to update this page.
 
 The adapter asks Kiln to install hooks and wrap named calls. This lets several mods share a function. A mod still decides what to call, write and draw. Where Kiln cannot install a hook, the adapter can use a jump like Greeneye Loader's. “Noted with Kiln” means that Kiln's Gate records the place and the mod's name.
 
-For each started mod the adapter uses a list of functions found in its source. It asks Kiln to prepare `advanced` and `service` functions on the appropriate tick (`prepare_call`). The report lists `internal` functions without logging them to Kiln. When the mod writes an instance field directly, the adapter declares that field to Kiln (`declare_in_place`). A declaration describes a possible write.
+For each started mod the adapter uses a list of functions found in its source. It asks Kiln to prepare each of them in the mod's name on the appropriate tick (`prepare_call`), so Kiln knows who uses it. When the mod writes an instance field directly, the adapter declares that field to Kiln (`declare_in_place`). A declaration describes a possible write.
 
 Kiln can send hidden chat lines that reach the server unchanged. The mod still handles the replies. See the [input and chat notes](how-it-works.md#keyboard-and-mouse) for the exceptions.
 
@@ -57,7 +57,7 @@ The tables omit routine settings, key bindings, startup and reload steps.
 | Stamina and mana never run out while gliding or air jumping |  | Writes stamina and mana. Uses 1 function of the game. Kiln's registry shows it as `playerState.attributes.stamina`, `playerState.attributes.mana`. |
 | The next flight starts with all your air jumps and updrafts again |  | Writes jump state. Kiln's registry shows it as `playerState.airJumpsUsed`, `playerState.updraftUsed`. |
 | A longer countdown above the world border | Hook on `players.outsideZoneTick`. Takes over calls of `world.iterNext`. | Writes the countdown. Kiln's registry shows it as `playerState.outsideCountdown`. |
-| Dive, steer tighter, glide slower, boost, loop and hover, with the speed reaching your character | Takes over calls of `combat.actorStateTest`, `content.itemRegistryFind`, `players.terminalFallSpeed`, `world.iterNext`. Hook on `creatureFlight.flyingStep`, `rules.glideStep`. | Writes velocity. Uses 4 functions of the game. Kiln's registry shows it as `playerState.velocity.x`, `playerState.velocity.y`, `playerState.velocity.z`. |
+| Dive, steer tighter, glide slower, boost, loop and hover, with the speed reaching your character | Takes over calls of `combat.actorStateTest`, `content.itemRegistryFind`, `players.terminalFallSpeed`, `world.iterNext`. Hook on `creatureFlight.flyingStep`, `rules.glideStep`. | Writes velocity. Uses 5 functions of the game. Kiln's registry shows it as `playerState.velocity.x`, `playerState.velocity.y`, `playerState.velocity.z`. |
 | No fall damage | Takes over calls of `world.iterNext`. | Writes pending fall damage. Kiln's registry shows it as `playerState.pendingFallDamage`. |
 | The camera, the glider wing, your body and your gear move along with the tricks | Takes over calls of `camera.transform`, `render.sceneInstanceTransform`, `render.skeletonSubmit`. Hook on `players.equipmentVisibility`. | Writes camera position. Kiln's registry shows it as `localCamera.position.x`, `localCamera.position.y`, `localCamera.position.z`. |
 | Knows where you are and when you land |  | Uses 1 function of the game. |

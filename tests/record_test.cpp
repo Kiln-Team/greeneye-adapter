@@ -554,7 +554,7 @@ static void reporting(const char* knowledge_dir) {
     report::note_used({"air-time", "queries.voxelRay", true, ""});
     const uint64_t rev1 = report::used_revision();
     report::note_used({"air-time", "queries.voxelRay", true, ""});  // identical: no revision bump
-    report::note_used({"air-time", "ui.button", false, "internal function (left out of Kiln's log to keep it readable)", true});
+    report::note_used({"air-time", "ui.button", false, "unavailable in this build"});
     report::note_used({"air-time", "ui.uiScopeClose", false, "Kiln does not allow calling it"});
     const auto used_snap = report::used_snapshot();
     check(rev1 > rev0 && report::used_revision() == rev1 + 2 && used_snap.size() == 3, "used functions recorded with revision");
@@ -568,7 +568,7 @@ static void reporting(const char* knowledge_dir) {
               with_used["usedFunctions"][2]["function"] == "ui.uiScopeClose" &&
               with_used["usedFunctions"][2]["why"] == "Kiln does not allow calling it",
           "usedFunctions in report JSON");
-    check(report::line(with_used).find("; calls 3 functions itself (1 told to Kiln, 1 internal, 1 refused)") != std::string::npos,
+    check(report::line(with_used).find("; calls 3 functions itself (1 told to Kiln, 2 refused)") != std::string::npos,
           "partial bound count in mod's log line");
     const json all_bound = report::build(header, {{"air-time", "Air Time", "1.4.0", "started", "", 1, 0}},
                                          record::snapshot(), knowledge, env,

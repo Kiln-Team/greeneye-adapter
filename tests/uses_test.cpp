@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Used-function binding (src/kiln/uses.*) with a stand-in KilnApi and KilnGateFunctionsApi under Wine (tests/uses.sh):
 // right thread (client world vs server tick vs joined remote client vs dedicated server), right owner, once, wrong side
-// never asked, refusals recorded with no side effects, internal functions left out of kiln.log and recorded in the report,
+// never asked, refusals recorded with no side effects, internal functions asked for like all others,
 // target address verification, no service / truncated service, failed mods untouched, hot reload binds nothing twice,
 // time-spreading over slow prepare_call, and live report file update via report::start.
 #include <windows.h>
@@ -354,7 +354,7 @@ void populate_standard_catalog() {
               KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, KILN_GF_STATE_RESOLVED, 0x1400C000});
 }
 
-// 1. Hosting client: right thread, right owner, once, wrong side never asked, internal skipped, refusal & mismatch
+// 1. Hosting client: right thread, right owner, once, wrong side never asked, internal ones like the others, refusal & mismatch
 // recorded, failed mod untouched, hot reload binds nothing twice.
 void test_hosting_client() {
     reset_fake(KILN_SIDE_CLIENT, KILN_SESSION_HOST, 0x1000);
@@ -398,7 +398,7 @@ void test_hosting_client() {
     fire_tick_on_thread(KILN_WORLD_SERVER, &extra_tid);
     check(g_calls.size() == after_first, "later ticks call prepare_call nothing more");
 
-    // Check every call: right owner, right thread, once, wrong side / internal / missing / failed mod never asked.
+    // Check every call: right owner, right thread, once, wrong side / missing / failed mod never asked.
     std::map<std::pair<KilnOwner, uint32_t>, int> counts;
     bool threads_ok = true, owners_ok = true, skipped_never_called = true;
     for (const auto& c : g_calls) {
@@ -406,20 +406,19 @@ void test_hosting_client() {
         owners_ok &= (c.owner == 101 || c.owner == 102);  // never adapter owner 1, never failed-mod 103, never 0
         if (c.stable_id == 102 || c.stable_id == 103) threads_ok &= (c.tid == g_server_tid);
         else threads_ok &= (c.tid == g_client_tid);
-        // 107 = INTERNAL callable, 110 = server-only wrong side, 112 = INTERNAL non-call
-        if (c.stable_id == 107 || c.stable_id == 110 || c.stable_id == 112) skipped_never_called = false;
+        if (c.stable_id == 110) skipped_never_called = false;  // server-only: the wrong side
     }
     bool all_once = !counts.empty();
     for (const auto& [k, n] : counts) all_once &= (n == 1);
     check(threads_ok, "every prepare_call ran on the expected thread");
     check(owners_ok, "every prepare_call used the mod's own owner (never adapter or failed mod)");
     check(all_once, "every (owner, function) prepared at most once");
-    check(skipped_never_called, "wrong side and internal functions never passed to prepare_call");
+    check(skipped_never_called, "a function of the wrong side is never passed to prepare_call");
     check(counts[{101, 101}] == 1 && counts[{101, 102}] == 1 && counts[{101, 104}] == 1 && counts[{101, 105}] == 1 &&
-              counts[{101, 106}] == 1 && counts[{102, 103}] == 1 && counts[{102, 101}] == 1,
-          "all advanced and service functions prepared");
+              counts[{101, 106}] == 1 && counts[{101, 107}] == 1 && counts[{102, 103}] == 1 && counts[{102, 101}] == 1,
+          "all functions prepared, whatever their tier");
 
-    // Verify report snapshot records every bound, refused, mismatched, wrong-side, missing, and internal entry.
+    // Verify report snapshot records every bound, refused, mismatched, wrong-side and missing entry.
     const auto snap = report::used_snapshot();
     const auto bound_ok = [&](const char* mod, const char* fn) {
         const auto* u = find_used(snap, mod, fn);
@@ -431,7 +430,7 @@ void test_hosting_client() {
     };
     check(bound_ok("mod-a", "ui.dispatchCommand") && bound_ok("mod-a", "queries.voxelRay") &&
               bound_ok("mod-a", "vfx.fxLookup") && bound_ok("mod-a", "world.readOther") &&
-              bound_ok("mod-a", "render.view") && bound_ok("mod-b", "weather.sampleAt") &&
+              bound_ok("mod-a", "render.view") && bound_ok("mod-a", "ui.button") && bound_ok("mod-b", "weather.sampleAt") &&
               bound_ok("mod-b", "ui.dispatchCommand"),
           "all bound functions recorded as bound");
     check(refused_ok("mod-a", "vfx.createInstance", "allow calling"), "mode-denied refusal written down");
@@ -439,7 +438,6 @@ void test_hosting_client() {
     check(refused_ok("mod-a", "server.onlyFn", "wrong side"), "wrong-side refusal written down");
     check(refused_ok("mod-a", "no.such.fn", "not listed"), "unknown function written down");
     check(refused_ok("mod-a", "world.mismatch", "address"), "address mismatch written down");
-    check(refused_ok("mod-a", "ui.button", "internal"), "internal function left out of kiln.log is written down");
     check(refused_ok("mod-a", "ui.uiScopeClose", "allow calling"), "non-callable internal function notes mode denied");
     check(find_used(snap, "failed-mod", "ui.dispatchCommand") == nullptr, "failed mod has no entries");
 }
@@ -488,17 +486,17 @@ void test_remote_client() {
               find_used(host_snap, "map-teleport", "queries.voxelRay")->bound && active_subs(KILN_WORLD_SERVER) == 0,
           "hosting server tick later binds host-only call and unsubscribes");
 
-    // The mod's server part calls an internal function: written down with the rest of that part, and Kiln isn't asked.
+    // The mod's server part calls a function no mod may call: written down with the rest of that part, not before.
     reset_fake(KILN_SIDE_CLIENT, KILN_SESSION_HOST, 0x1000);
     populate_standard_catalog();
-    uses::start_calls(env, {{"map-teleport", {"ui.dispatchCommand"}, {"ui.button"}}});
+    uses::start_calls(env, {{"map-teleport", {"ui.dispatchCommand"}, {"vfx.createInstance"}}});
     fire_tick_on_thread(KILN_WORLD_CLIENT, &g_client_tid);
-    const bool early = find_used(report::used_snapshot(), "map-teleport", "ui.button") != nullptr;
+    const bool early = find_used(report::used_snapshot(), "map-teleport", "vfx.createInstance") != nullptr;
     fire_tick_on_thread(KILN_WORLD_SERVER, &g_server_tid);
     const auto hosted = report::used_snapshot();
-    const auto* internal = find_used(hosted, "map-teleport", "ui.button");
-    check(!early && internal && !internal->bound && internal->internal && g_calls.size() == 1,
-          "an internal function of the hosted part is noted once a world is hosted, Kiln isn't asked");
+    const auto* refused = find_used(hosted, "map-teleport", "vfx.createInstance");
+    check(!early && refused && !refused->bound && !refused->why.empty() && g_calls.size() == 2,
+          "a refusal in the hosted part is noted once a world is hosted");
 
     // The session still says joined, but a world runs here already (it started in the middle of the tick): Kiln says wrong
     // thread, and the function waits for the server tick.
@@ -637,16 +635,14 @@ void test_real_knowledge_and_live_report() {
         const json& air = doc["mods"][0];
         const json& map = doc["mods"][1];
         const json& failed = doc["mods"][2];
-        bool air_vfx = false, air_btn_internal = false, map_weather = false;
+        bool air_vfx = false, air_button = false, map_weather = false;
         for (const auto& u : air.value("usedFunctions", json::array())) {
             if (u.value("function", "") == "vfx.fxLookup" && u.value("bound", false)) air_vfx = true;
-            if (u.value("function", "") == "ui.button" && !u.value("bound", true) &&
-                u.value("why", "").find("internal") != std::string::npos)
-                air_btn_internal = true;
+            if (u.value("function", "") == "ui.button" && u.value("bound", false)) air_button = true;
         }
         for (const auto& u : map.value("usedFunctions", json::array()))
             if (u.value("function", "") == "weather.sampleAt" && u.value("bound", false)) map_weather = true;
-        check(air_vfx && air_btn_internal && map_weather, "real knowledge binds service/advanced and notes internal");
+        check(air_vfx && air_button && map_weather, "real knowledge binds functions of every tier");
         check(!failed.contains("usedFunctions"), "failed mod has no usedFunctions in report");
     }
     std::filesystem::remove(file, ec);
