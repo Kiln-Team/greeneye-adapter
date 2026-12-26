@@ -299,6 +299,29 @@ static HWND make_window_a() {
                            GetModuleHandleW(nullptr), nullptr);
 }
 
+// What Windows itself makes of a window that a program subclassed through the other character set and then gave its first
+// procedure back, with no adapter in between. Wine changed its answer between versions (9 to 11.23), so ask it.
+static LRESULT CALLBACK ControlProc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcW(h, m, w, l); }
+struct After {
+    bool unicode, first_proc_back;
+    bool operator==(const After&) const = default;
+};
+static After after(HWND h, bool made_unicode) {
+    const LONG_PTR now = made_unicode ? GetWindowLongPtrW(h, GWLP_WNDPROC) : GetWindowLongPtrA(h, GWLP_WNDPROC);
+    return {IsWindowUnicode(h) != FALSE, now == reinterpret_cast<LONG_PTR>(made_unicode ? &BaseWndProcW : &BaseWndProcA)};
+}
+static After control(bool made_unicode) {
+    HWND h = made_unicode ? make_window_w() : make_window_a();
+    const auto set = made_unicode ? &SetWindowLongPtrA : &SetWindowLongPtrW;  // the other one
+    const auto get = made_unicode ? &GetWindowLongPtrA : &GetWindowLongPtrW;
+    const LONG_PTR first = get(h, GWLP_WNDPROC);
+    set(h, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&ControlProc));
+    set(h, GWLP_WNDPROC, first);
+    const After result = after(h, made_unicode);
+    DestroyWindow(h);
+    return result;
+}
+
 // ---- Test 1: Asked keys ------------------------------------------------------------------------
 
 static void test_asked_keys(LoadedMod& modA, LoadedMod& modUnwatched) {
@@ -885,8 +908,7 @@ static void test_wndproc_chains(LoadedMod& modA, LoadedMod& modB, LoadedMod& mod
         check(g_log.count_who(1, WM_CHAR) == 0 && g_log.count_who(kBaseId, WM_CHAR) == 1 && g_log.events[0].wp == L'z',
               "ansi-on-uni: Captured skips ANSI mod and reaches Unicode base via thunk handle");
         check(modA.restore_if_top(hw, true), "ansi-on-uni: restores Unicode base via thunk handle");
-        check(IsWindowUnicode(hw) != FALSE && reinterpret_cast<WNDPROC>(GetWindowLongPtrW(hw, GWLP_WNDPROC)) == &BaseWndProcW,
-              "ansi-on-uni: window is Unicode BaseWndProcW again");
+        check(after(hw, true) == control(true), "ansi-on-uni: the window ends as it would without the adapter");
         DestroyWindow(hw);
 
         // 3. ANSI window + Unicode SetWindowLongPtrW
@@ -898,8 +920,12 @@ static void test_wndproc_chains(LoadedMod& modA, LoadedMod& modB, LoadedMod& mod
         check(g_log.count_who(1, WM_CHAR) == 0 && g_log.count_who(kBaseId, WM_CHAR) == 1 && g_log.events[0].wp == 'k',
               "uni-on-ansi: Captured skips Unicode mod and reaches ANSI base");
         check(modA.restore_if_top(ha2, false), "uni-on-ansi: restores ANSI base");
-        check(!IsWindowUnicode(ha2) && reinterpret_cast<WNDPROC>(GetWindowLongPtrA(ha2, GWLP_WNDPROC)) == &BaseWndProcA,
-              "uni-on-ansi: window is ANSI BaseWndProcA again");
+        check(after(ha2, false) == control(false), "uni-on-ansi: the window ends as it would without the adapter");
+        for (bool uni : {true, false}) {
+            const After c = control(uni);
+            std::printf("  without the adapter, a window made %s: Unicode %d, first procedure back %d\n", uni ? "Unicode" : "ANSI",
+                        c.unicode, c.first_proc_back);
+        }
         DestroyWindow(ha2);
     }
     set_kiln_state(false, false);
