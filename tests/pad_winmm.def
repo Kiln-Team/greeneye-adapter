@@ -1,0 +1,6 @@
+LIBRARY pad_winmm
+EXPORTS
+    joyGetPosEx=pad_joyGetPosEx
+    OtherProc
+    OrdinalProc @100 NONAME
+    PadJoySetState

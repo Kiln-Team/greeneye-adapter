@@ -26,6 +26,7 @@
 #include "host/greeneye_internal.h"
 #include "host/greeneye_json.h"
 #include "imports/bind.h"
+#include "input/keys.h"
 #include "input/state.h"
 #include "kiln/names.h"
 #include "kiln/place.h"
@@ -36,6 +37,7 @@
 #include "record.h"
 #include "report/live.h"
 #include "services/kiln_ui.h"
+#include "services/kiln_ui_widgets.h"
 
 namespace kgreeneye {
 namespace {
@@ -395,6 +397,20 @@ std::string take_claim() {
 
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { hot::PollFromKiln(); }
 
+// Once per frame: see input::keys::step(). The game's UI frame comes in every state, in the main menu too; a build where
+// Kiln can't tell of it has the client's world tick, in play only.
+void KILN_CALL on_ui_frame(const KilnUiScreen*, void*) { input::keys::step(); }
+void KILN_CALL on_client_step(const KilnTickInfo*, void*) { input::keys::step(); }
+
+void watch_input(const KilnUiApi* ui) {
+    if (!input::available()) return;
+    KilnHandle h = 0;
+    if (ui->header.size >= offsetof(KilnUiApi, subscribe_ui_tick) + sizeof(ui->subscribe_ui_tick) && ui->subscribe_ui_tick &&
+        ui->subscribe_ui_tick(H.owner, &on_ui_frame, nullptr, &h) == KILN_OK)
+        return;
+    H.api->subscribe_world_tick(H.owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_step, nullptr, &h);
+}
+
 void start(bool hooks) {
     const fs::path game = H.path(KILN_PATH_GAME);
     const fs::path folder = game / L"greeneye";
@@ -439,7 +455,9 @@ void start(bool hooks) {
     g_placer.use({g_hooks, g_gf, wrap::find(g_gf), &names::table()});
     const auto say = [](const std::string& line) { Log("%s", line.c_str()); };
     if (g_side == KILN_SIDE_CLIENT) {
-        input::use(static_cast<const KilnUiApi*>(H.api->service(kcompat::kstr(KILN_UI_SERVICE), 1)));
+        const auto* ui = static_cast<const KilnUiApi*>(H.api->service(kcompat::kstr(KILN_UI_SERVICE), 1));
+        input::use(ui, static_cast<const KilnUiWidgetsApi*>(H.api->service(kcompat::kstr(KILN_UI_WIDGETS_SERVICE), 1)));
+        watch_input(ui);
         lines::start({H.api, g_gf, H.owner, &gate_owner_of, say});
     }
     hot::Init(g_side == KILN_SIDE_SERVER ? kGreeneyeServer : kGreeneyeClient, with_slash(game), g_hot, kiln_code_reader(),
