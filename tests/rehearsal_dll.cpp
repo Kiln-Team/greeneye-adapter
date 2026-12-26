@@ -677,6 +677,24 @@ extern "C" __declspec(dllexport) int __cdecl rehearsal_main(const rehearsal::Reh
         in_place_recs.push_back({{"owner", r.owner_name}, {"ref", r.ref}, {"rc", r.rc}});
     }
 
+    // Collect any per-mod private *.log files written inside <game>\greeneye\<id>\ (bounded to 64 KiB each).
+    json mod_logs = json::object();
+    const fs::path ge_dir = game_dir / L"greeneye";
+    if (fs::is_directory(ge_dir, ec)) {
+        for (const auto& entry : fs::directory_iterator(ge_dir, ec)) {
+            if (!entry.is_directory(ec)) continue;
+            const std::string mid = to_utf8(entry.path().filename().wstring());
+            for (const auto& f : fs::directory_iterator(entry.path(), ec)) {
+                if (!f.is_regular_file(ec)) continue;
+                const std::string ext = lower_ascii(to_utf8(f.path().extension().wstring()));
+                if (ext != ".log") continue;
+                std::string txt = read_text_file(f.path());
+                if (txt.size() > 65536) txt.resize(65536);
+                if (!txt.empty()) mod_logs[mid + "/" + to_utf8(f.path().filename().wstring())] = std::move(txt);
+            }
+        }
+    }
+
     const int exit_code = (!init_crashed && init_rc == KILN_NATIVE_INIT_OK) ? 0 : 1;
     const auto elapsed_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
@@ -691,6 +709,7 @@ extern "C" __declspec(dllexport) int __cdecl rehearsal_main(const rehearsal::Reh
         {"report", report_doc},
         {"hooksTxt", read_text_file(game_dir / L"greeneye" / L"hooks.txt")},
         {"loaderLog", read_text_file(game_dir / L"kiln" / L"logs" / L"greeneye-loader.log")},
+        {"modLogs", mod_logs},
         {"kilnLogs", kiln_logs},
         {"kilnStats",
          {{"targets", hstats.targets},
