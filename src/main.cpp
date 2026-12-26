@@ -397,18 +397,29 @@ std::string take_claim() {
 
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) { hot::PollFromKiln(); }
 
-// Once per frame: see input::keys::step(). The game's UI frame comes in every state, in the main menu too; a build where
-// Kiln can't tell of it has the client's world tick, in play only.
-void KILN_CALL on_ui_frame(const KilnUiScreen*, void*) { input::keys::step(); }
-void KILN_CALL on_client_step(const KilnTickInfo*, void*) { input::keys::step(); }
+// Kiln calls after the game's UI frame, including in the main menu, outside its
+// subscriber lock. The client's world step remains a second safe point in play.
+void KILN_CALL on_ui_frame(const KilnUiScreen*, void*) {
+    input::keys::step();
+    hot::PollFromKiln();
+}
+void KILN_CALL on_client_step(const KilnTickInfo*, void*) {
+    input::keys::step();
+    hot::PollFromKiln();
+}
 
-void watch_input(const KilnUiApi* ui) {
-    if (!input::available()) return;
+void watch_frames(const KilnUiApi* ui) {
+    if (!input::available() && !g_hot) return;
     KilnHandle h = 0;
-    if (ui->header.size >= offsetof(KilnUiApi, subscribe_ui_tick) + sizeof(ui->subscribe_ui_tick) && ui->subscribe_ui_tick &&
-        ui->subscribe_ui_tick(H.owner, &on_ui_frame, nullptr, &h) == KILN_OK)
-        return;
-    H.api->subscribe_world_tick(H.owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_step, nullptr, &h);
+    const bool frame = ui && ui->header.size >= offsetof(KilnUiApi, subscribe_ui_tick) + sizeof(ui->subscribe_ui_tick) &&
+                       ui->subscribe_ui_tick && ui->subscribe_ui_tick(H.owner, &on_ui_frame, nullptr, &h) == KILN_OK;
+    if (frame && !g_hot) return;
+    const bool tick = H.api->subscribe_world_tick &&
+                      H.api->subscribe_world_tick(H.owner, KILN_WORLD_CLIENT, KILN_TICK_PRE,
+                                                  frame ? &on_client_pre : &on_client_step, nullptr, &h) == KILN_OK;
+    if (g_hot)
+        Log("hot reload: Kiln UI frame %s, client-world tick %s, mods can also poll",
+            frame ? "subscribed" : "unavailable", tick ? "subscribed" : "unavailable");
 }
 
 void start(bool hooks) {
@@ -454,10 +465,10 @@ void start(bool hooks) {
     Log("Kiln lists %zu functions of this game by name, and %zu single calls", names::table().size(), names::table().calls());
     g_placer.use({g_hooks, g_gf, wrap::find(g_gf), &names::table()});
     const auto say = [](const std::string& line) { Log("%s", line.c_str()); };
+    const KilnUiApi* ui = nullptr;
     if (g_side == KILN_SIDE_CLIENT) {
-        const auto* ui = static_cast<const KilnUiApi*>(H.api->service(kcompat::kstr(KILN_UI_SERVICE), 1));
+        ui = static_cast<const KilnUiApi*>(H.api->service(kcompat::kstr(KILN_UI_SERVICE), 1));
         input::use(ui, static_cast<const KilnUiWidgetsApi*>(H.api->service(kcompat::kstr(KILN_UI_WIDGETS_SERVICE), 1)));
-        watch_input(ui);
         lines::start({H.api, g_gf, H.owner, &gate_owner_of, say});
     }
     hot::Init(g_side == KILN_SIDE_SERVER ? kGreeneyeServer : kGreeneyeClient, with_slash(game), g_hot, kiln_code_reader(),
@@ -507,14 +518,10 @@ void start(bool hooks) {
         }
         Log("%s %s (%s): %s", e.name.c_str(), e.version.c_str(), e.origin.c_str(), line.c_str());
     }
-    hot::InstallSafePoint();
     hot::WriteHookList();
     hot::StartWatcher();
     uses::start({H.api, g_gf, H.owner, g_side == KILN_SIDE_SERVER, &gate_owner_of, say}, running);
-    if (g_hot && g_side == KILN_SIDE_CLIENT) {
-        KilnHandle h = 0;
-        H.api->subscribe_world_tick(H.owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
-    }
+    if (g_side == KILN_SIDE_CLIENT) watch_frames(ui);
     Log("Greeneye Adapter: %zu of %zu Greeneye mod(s) started", started, g_entries.size());
     write_status();
     start_report();

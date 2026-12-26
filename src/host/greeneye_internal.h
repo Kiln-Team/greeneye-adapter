@@ -54,20 +54,17 @@ struct ModState {
 void Init(int side, const std::wstring& gameDir, bool hotReload, bool (*kilnCode)(uintptr_t at, void* out, size_t n),
           size_t chunk);
 
-// The loader's own safe point for reloads in the game (top of the UI frame). After the mods started.
-void InstallSafePoint();
-
 // Loads and starts the first generation of a mod. Returns a line for the log; ok = it runs.
 std::string StartMod(const ModInfo& mod, bool* ok);
 
-// After every mod started (and the adapter's safe point): greeneye\hooks.txt, every place patched for a Greeneye mod and
+// After every mod started: greeneye\hooks.txt, every place patched for a Greeneye mod and
 // what was there before, in Greeneye Loader 1.2.4's format.
 void WriteHookList();
 
 // After every mod started: the reload watcher (hot reload only).
 void StartWatcher();
 
-// A safe point offered from outside (Kiln's client-world tick): pending reloads may happen here, and generations that
+// A safe point offered from outside (Kiln's UI frame or client-world tick): pending reloads may happen here, and generations that
 // stopped are retired (their own Kiln owner's revoke handed to Kiln's tick, SetRevoke).
 void PollFromKiln();
 
@@ -104,8 +101,8 @@ void SetRevoke(RevokeFn fn);
 using RetryFn = void (*)();
 void SetRetry(RetryFn fn);
 
-// How a hook becomes one of Kiln's (plugin.cpp, over kiln/place.h). `place`: a hook of mod `mod_id`'s owner (the loader's
-// own safe point is the id "") on `spot`, `fn` its entry; KILN_OK has written *original (the continuation, before the hook
+// How a hook becomes one of Kiln's (plugin.cpp, over kiln/place.h). `place`: a hook of mod `mod_id`'s owner
+// on `spot`, `fn` its entry; KILN_OK has written *original (the continuation, before the hook
 // can be reached) and *out. Anything else says in out->why why the place keeps Greeneye's own patch; KILN_ERR_REVOKED (the
 // mod's owner was revoked) refuses it instead. `remove` takes one out again (a start that did not finish). Either may be
 // called from any thread that starts a generation, with no lock of the hook owner held. Set before the first StartMod;

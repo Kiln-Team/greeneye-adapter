@@ -53,7 +53,7 @@
 // Reloads (only with greeneye\hotreload.enable): mods load from shadow copies in
 // greeneye\<id>\.hot\, so a build can replace greeneye\<id>\<dll> while the game runs. A watcher
 // thread picks up greeneye\<id>\reload, loads the new copy (outside the gate: LoadLibrary takes
-// the loader lock) and leaves it pending. At the next safe point (game: the top of the UI frame,
+// the loader lock) and leaves it pending. At the next safe point (game: the end of the UI frame,
 // or a mod's host->poll; dedicated server: the watcher itself), the old generation prepares
 // until ready, the new one starts, and the thunks swap; if the new one does not start, the old
 // one resumes. greeneye\<id>\hotload.status says how it went. No generation is ever unloaded.
@@ -65,7 +65,7 @@
 // mods (the server world's tick thread; on a client without a server world, the client world's step on the main thread, as
 // Kiln.Host does: bridge.h release), and its ticks, UI, markers, ... go with it (kiln_api.h: owner_revoke on the tick
 // thread or before the first tick). Those points: the start in
-// on_ready (a failed first start: before the first tick, so the owner goes at once), the top of the UI frame and Kiln's
+// on_ready (a failed first start: before the first tick, so the owner goes at once), the end of the UI frame and Kiln's
 // client-world step (client), the reload watcher (dedicated server); never a mod's own host->poll, which may run inside a
 // Kiln callback of the very generation it retires. The Gate sub-owner the hook sites' jumps are recorded under
 // (plugin.cpp) is the mod's for the life of the process, as the jumps are.
@@ -204,7 +204,6 @@ std::map<std::string, void*> g_keep;
 std::atomic<bool> g_initialized{false}, g_starting{true}, g_stopping{false};
 HANDLE g_watcherStop = nullptr;
 std::vector<std::unique_ptr<Slot>> g_retiredSlots; // mod threads may retain returned trampolines after failed starts
-std::unique_ptr<Mod> g_loaderMod;               // the loader's own safe-point hook
 kgreeneye::bridge::Tokens g_tokens;             // every mod generation's GreeneyeHost.token (kiln_greeneye_bridge)
 kgreeneye::bridge::Retiring g_retiring;         // generations whose own Kiln owner goes at the next safe point (RetireDue)
 const ChainFns* g_chain = nullptr;              // SetChain: how a hook becomes a link in Kiln's chain, null: Greeneye's own jumps
@@ -358,7 +357,7 @@ bool ReadOriginalCode(std::vector<uint8_t>& out, std::string& why)
     return code::OriginalText(view.bytes, static_cast<size_t>(size.QuadPart), id, text, out, why, &ReadPointer);
 }
 
-// The notes of the generation starting on this thread (the loader's own safe-point hook included), else null.
+// The notes of the generation starting on this thread (on first start or reload), else null.
 StartNotes* CurrentNotes()
 {
     return g_staging ? &g_staging->notes : nullptr;
@@ -1749,7 +1748,7 @@ void RetireDue()
     // Calling the original from a mod detour can reenter a UI/world safe point with the detour's lease still held.
     // Start/prepare/resume can reenter one too, while this thread owns the swap gate. Poll returning does not release
     // any of those caller-owned locks. Keep the queue for the next genuinely lock-free point, and ignore late calls
-    // after Stop (the pinned UI hook and an already-admitted tick callback can still reach us during exit).
+    // after Stop (an already-admitted UI or world tick can still reach us during exit).
     if (g_stopping || t_depth || t_overflow || g_staging || t_swapping) return;
     // on_ready (StartMod, before StartWatcher): the main thread before the game's entry point, so before the first tick
     const bool direct = g_starting.load();
@@ -1761,18 +1760,6 @@ void RetireDue()
             how ? how : "its Kiln owner stays (no revoker)");
     });
     if (g_retry) g_retry(); // the revokes a live world held back: now, if the player is in the main menu
-}
-
-// --- the loader's own safe point in the game: the top of each UI frame -------------------------
-
-using UiLoopFn = void (*)(void* app);
-UiLoopFn g_uiLoopNext = nullptr;
-
-void UiLoopHook(void* app)
-{
-    Poll(); // no lease held here
-    RetireDue();
-    g_uiLoopNext(app);
 }
 
 // --- reload requests ---------------------------------------------------------------------------
@@ -1834,36 +1821,6 @@ void Init(int side, const std::wstring& gameDir, bool hotReload, bool (*kilnCode
     g_initialized = true;
 }
 
-void InstallSafePoint()
-{
-    if (!g_hotReload || g_side != kGreeneyeClient)
-        return;
-    // UiCommandLoop: push rbx/rbp/rsi/rdi/r12-r15 (13 bytes), as Quick Deposit and Auto Loot find it.
-    uint8_t* loop = Find("40 53 55 56 57 41 54 41 55 41 56 41 57 48 81 EC 98 00 00 00 48 8D 81 ?? 4F 03 00", nullptr);
-    if (!loop) {
-        Log("hot reload: UI frame not found; reloads only at a mod's own safe point");
-        return;
-    }
-    g_loaderMod = std::make_unique<Mod>();
-    g_loaderMod->info.name = "Greeneye Loader";
-    auto g = std::make_unique<Generation>();
-    g->mod = g_loaderMod.get();
-    g->number = 1;
-    g_staging = g.get();
-    g_uiLoopNext = reinterpret_cast<UiLoopFn>(Hook(loop, reinterpret_cast<void*>(&UiLoopHook), 13, nullptr, 0));
-    g_staging = nullptr;
-    g_loaderMod->started = true;
-    Generation* raw = g.get();
-    g_loaderMod->generations.push_back(std::move(g));
-    if (!g_uiLoopNext) {
-        Log("hot reload: could not hook the UI frame");
-        return;
-    }
-    std::string outcome;
-    Commit(raw, outcome);
-    Log("hot reload: UI frame hook: %s", outcome.c_str());
-}
-
 std::string StartMod(const ModInfo& info, bool* started)
 {
     if (started)
@@ -1883,15 +1840,16 @@ std::string StartMod(const ModInfo& info, bool* started)
         Log("%s: %s", info.name.c_str(), note.c_str());
     RetireDue(); // a declined first start: what it registered with Kiln goes now (g_starting: on_ready, before the first tick)
     if (g_side == kGreeneyeClient && info.id == "quick-deposit") {
-        auto state = [&](const char* pattern) {
-            uint8_t* target = Find(pattern, nullptr);
-            if (!target) return "missing";
+        auto state = [&](const char* id) {
+            const uintptr_t at = kgreeneye::names::table().address_of(id);
+            if (!at) return "not listed";
             for (const auto& s : g_slots)
-                if (s->owner == &mod && s->target == target && !s->staged) return "hooked";
+                if (s->owner == &mod && !s->call && !s->staged && reinterpret_cast<uintptr_t>(s->target) == at)
+                    return "hooked";
             return "not hooked";
         };
-        const char* loop = state("40 53 55 56 57 41 54 41 55 41 56 41 57 48 81 EC 98 00 00 00 48 8D 81 ?? 4F 03 00");
-        const char* dispatch = state("4C 8B DC 55 56 57 49 8D AB 18 FF FF FF");
+        const char* loop = state("ui.commandLoop");
+        const char* dispatch = state("ui.dispatchCommand");
         Log("Quick Deposit startup: active=%s; UiCommandLoop=%s; UiDispatch=%s; code=%s; %s",
             ok ? "yes" : "no", loop, dispatch, CodeSource().c_str(), outcome.c_str());
     }
@@ -2012,8 +1970,7 @@ void WriteHookList()
         if (s.staged)
             continue;
         const bool first = std::find(seen.begin(), seen.end(), s.target) == seen.end();
-        const bool safePoint = g_loaderMod && s.owner == g_loaderMod.get();
-        const std::string owner = safePoint ? "Greeneye Adapter (the reload safe point)" : s.owner ? s.owner->info.name : "?";
+        const std::string owner = s.owner ? s.owner->info.name : "?";
         uint8_t* dll = nullptr;
         size_t size = 0;
         std::string name = "exe";
@@ -2060,9 +2017,12 @@ void StartWatcher()
 
 void PollFromKiln()
 {
-    if (g_hotReload) {
+    if (!g_hotReload || g_starting || g_stopping) return;
+    try {
         Poll();
         RetireDue();
+    } catch (...) {
+        // Never unwind into Kiln's UI or world tick.
     }
 }
 

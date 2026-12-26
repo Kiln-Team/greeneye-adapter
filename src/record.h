@@ -28,7 +28,7 @@ enum class Route : uint8_t {
 const char* word(Route r);  // "function", "named call", "hook chain", "other DLL", "call site", "own jump", "code patch", "refused"
 
 struct Place {
-    std::string mod;           // the mod's id; the adapter's own safe point: empty
+    std::string mod;           // the mod's id
     unsigned generation = 0;
     Route route = Route::Refused;
     bool call = false;         // the mod asked for one call (redirectCall), not for a function (hook)

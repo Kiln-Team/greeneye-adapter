@@ -28,7 +28,6 @@ const char* revoke(KilnOwner o, const void* successor, bool direct) {
     last_direct = direct;
     return "revoked (test)";
 }
-void next_ui(void*) {}
 // plugin.cpp retry_idle (greeneye-run-idle): the revokes a live world held back, tried again (KilnApi.run_idle) at every
 // lock-free safe point after its retirements
 int retries = 0, revokes_at_retry = -1;
@@ -43,7 +42,6 @@ int main() {
     hot::g_hotReload = true;
     hot::SetRevoke(&revoke);
     hot::SetRetry(&retry);
-    hot::g_uiLoopNext = &next_ui;
     hot::Mod mod;
     mod.info.id = "retire-test";
     hot::Generation active;
@@ -73,7 +71,6 @@ int main() {
     check(hot::Enter(&active), "active generation holds a real mod lease");
     hot::RetireDue();  // the dedicated server's watcher calls exactly this after Poll
     hot::PollFromKiln();
-    hot::UiLoopHook(nullptr);
     check(revokes == 0, "all runtime safe points defer retirement inside a mod lease");
     check(retries == 0, "...and the main-menu revokes a live world held back (run_idle must not run under a lease)");
     hot::Leave();
@@ -150,7 +147,6 @@ int main() {
     const int retried = retries;
     hot::RetireDue();
     hot::PollFromKiln();
-    hot::UiLoopHook(nullptr);
     check(revokes == 6, "no runtime safe point restores code or revokes owners after Stop");
     check(retries == retried, "...nor tries the main-menu revokes");
     std::printf("retire_test: %d checks, %d failed\n", checks, failed);

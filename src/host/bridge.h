@@ -201,7 +201,7 @@ inline void KILN_CALL revoke_idle(void* user) { run_once(static_cast<PendingRevo
 
 // The revokes that wait for the main menu (greeneye-run-idle, owner pick 12-06): on a client, release keeps one more
 // reference here when run_idle refuses (a world is live or another idle task is running), and retry hands each to
-// run_idle again (hot.cpp RetireDue: the top of every UI frame). Whichever of the world posts (the client world's step, a
+// run_idle again (hot.cpp RetireDue: after every UI frame). Whichever of the world posts (the client world's step, a
 // server world's tick) or a main-menu UI frame comes first revokes (PendingRevoke's exactly-once flag); retry lets go of
 // one that ran elsewhere. Its lock is a leaf, never held while run_idle runs.
 class IdleRevokes {
@@ -259,7 +259,7 @@ private:
 //     at the next step of whichever comes first, the client world (KilnApi.post_world: the main thread, as Kiln.Host does
 //     for managed mods there) or a server world it starts to host. A post made before the first tick waits for it.
 //  3. on a client with no world live at all (the main menu), `idle` given and the core with KilnApi.run_idle: now, on this
-//     thread (the UI frame's top), through run_idle, which no world start passes until the revoke returns. If a world was
+//     thread (after the UI frame), through run_idle, which no world start passes until the revoke returns. If a world was
 //     live or another idle task ran, `idle` keeps a reference for later UI frames (IdleRevokes): a reload in
 //     a world that the player leaves before it steps again (a paused game) is revoked in the menu, not in the next world.
 // `direct`: the caller runs before the first tick (on_ready, before the game's entry point, on the main thread), so it all

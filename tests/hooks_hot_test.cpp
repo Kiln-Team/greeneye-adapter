@@ -124,46 +124,6 @@ game_stub:
     .byte 0xE9
     .long game20 - . - 4
     .p2align 4, 0xCC
-    .globl game_ui_loop
-    .def game_ui_loop
-    .scl 2
-    .type 32
-    .endef
-    .p2align 4
-game_ui_loop:
-    .seh_proc game_ui_loop
-    .byte 0x40
-    push rbx
-    .seh_pushreg rbx
-    push rbp
-    .seh_pushreg rbp
-    push rsi
-    .seh_pushreg rsi
-    push rdi
-    .seh_pushreg rdi
-    push r12
-    .seh_pushreg r12
-    push r13
-    .seh_pushreg r13
-    push r14
-    .seh_pushreg r14
-    push r15
-    .seh_pushreg r15
-    sub rsp, 0x98
-    .seh_stackalloc 0x98
-    .seh_endprologue
-    lea rax, [rcx + 0x34F10]
-    add rsp, 0x98
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    pop rdi
-    pop rsi
-    pop rbp
-    pop rbx
-    ret
-    .seh_endproc
     .att_syntax
 )");
 #define DECL(K) extern "C" uint64_t game##K(uint64_t, uint64_t);
@@ -173,7 +133,6 @@ DECL(27) DECL(28) DECL(29) DECL(31) DECL(32) DECL(38) DECL(39)
 DECL(46) DECL(47) DECL(48) DECL(49) DECL(50) DECL(51) DECL(52) DECL(53) DECL(54) DECL(55) DECL(56) DECL(57)
 extern "C" uint64_t game_leaf(uint64_t, uint64_t);  // no unwind data
 extern "C" void game_stub();
-extern "C" void game_ui_loop(void*);
 // Call sites. Nothing else may name a game function by address: the tests take each one from its call (callee()).
 #define SITE(N, K) \
     __declspec(noinline) uint64_t site##N(uint64_t a, uint64_t b) { return game##K(a, b) + 1; }
@@ -1283,15 +1242,7 @@ void hook_list() {
           line(56));
     check(line(57).ends_with("list-front  << patched before us (Kiln's hook: the mod's jump goes in front of it)"),
           "an own jump over Kiln's hook says so", line(57));
-    check(list.find("Greeneye Adapter (the reload safe point)") != std::string::npos, "and the adapter's own hook is in it");
     check(list.find("hooks_test_dll.dll+0x") != std::string::npos, "a place in another DLL is named by it");
-}
-
-void ui_loop() {
-    std::puts("== the adapter's own safe point");
-    hot::InstallSafePoint();
-    check(row("", Route::Link, reinterpret_cast<void*>(&game_ui_loop), reinterpret_cast<void*>(&game_ui_loop), "lists no"),
-          "recorded with no mod's name", rows(""));
 }
 
 // A detour without a lease, so that reaching it shows.
@@ -1486,7 +1437,6 @@ int main() {
     leaf();
     prologues();
     brought();
-    ui_loop();
     while_starting();
     writing();
     hook_list();

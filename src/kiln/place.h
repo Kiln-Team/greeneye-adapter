@@ -99,7 +99,7 @@ struct Kiln {
 class Placer {
 public:
     void use(const Kiln& kiln) { kiln_ = kiln; }
-    // A hook of mod `mod_id` ("": the adapter's safe point) on `spot`, `fn` its entry, as `owner`. With spot.site it is a
+    // A hook of mod `mod_id` on `spot`, `fn` its entry, as `owner`. With spot.site it is a
     // wrapper on that one call (Call) or nothing, and the caller goes on to the other ways. KILN_OK: *original (the
     // continuation) is written before the hook can be reached, *out says what it is. KILN_ERR_REVOKED: the owner was
     // revoked. Anything else: Kiln takes no hook there, out->why saying why.

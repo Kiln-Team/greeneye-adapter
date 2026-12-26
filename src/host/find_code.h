@@ -51,8 +51,8 @@ void PrepareCode()
         try {
             g_codeFromFile = ReadOriginalCode(g_canonical, g_codeNote);
         } catch (...) {
-            // /EHa also catches mapped-file I/O faults and unwinds ReadOriginalCode's handles. Find is called
-            // outside SafeStart too (the startup diagnostic and reload safe point), so guard acquisition here.
+            // /EHa also catches mapped-file I/O faults and unwinds ReadOriginalCode's handles. Mods call Find
+            // outside SafeStart too, so guard acquisition here.
             g_codeFromFile = false;
             g_codeNote = "cannot read the exe code";
         }
