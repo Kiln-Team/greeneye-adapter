@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "../input/pad.h"
 #include "../record.h"
 #include "hook.h"
 #include "pe_imports.h"
@@ -232,6 +233,13 @@ BOOL WINAPI ModuleHandleExW(DWORD flags, LPCWSTR name, HMODULE* out) {
         return GetModuleHandleExW(flags | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&ModuleHandleA), out);
     return GetModuleHandleExW(flags, name, out);
 }
+FARPROC WINAPI ProcAddress(HMODULE module, LPCSTR name) {
+    FARPROC real = GetProcAddress(module, name);
+    if (real && reinterpret_cast<uintptr_t>(name) > 0xFFFF && std::strcmp(name, "joyGetPosEx") == 0 &&
+        input::g_wrap_joy_get_pos_ex)
+        return reinterpret_cast<FARPROC>(input::g_wrap_joy_get_pos_ex(reinterpret_cast<void*>(real)));
+    return real;
+}
 
 // The adapter's function for an import named `name`; null: left alone. `t`: null for a mod that is not watched.
 void* ours(const std::string& name, const Table* t) {
@@ -240,6 +248,7 @@ void* ours(const std::string& name, const Table* t) {
     if (name == "GetModuleHandleW") return p(&ModuleHandleW);
     if (name == "GetModuleHandleExA") return p(&ModuleHandleExA);
     if (name == "GetModuleHandleExW") return p(&ModuleHandleExW);
+    if (name == "GetProcAddress" && input::g_wrap_joy_get_pos_ex) return p(&ProcAddress);
     if (!t) return nullptr;
     if (name == "VirtualProtect") return t->protect;
     if (name == "VirtualProtectEx") return t->protectEx;

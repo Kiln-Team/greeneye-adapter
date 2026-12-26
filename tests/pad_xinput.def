@@ -1,0 +1,8 @@
+LIBRARY xinput1_4
+EXPORTS
+    XInputGetState
+    XInputGetStateEx @100 NONAME
+    XInputGetCapabilities
+    XInputSetState
+    PadTestSetState
+    PadTestGetCalls
