@@ -26,6 +26,10 @@ kiln_plugin(greeneye-adapter
     src/kiln/same_code.cpp
     src/kiln/uses.cpp
     NATIVE_JSON "${CMAKE_CURRENT_SOURCE_DIR}/native.json")
+# Into the mod folder too: the icon Kiln shows, and the licenses of what is in the DLL.
+foreach(_file mod-icon.png LICENSE THIRD-PARTY-NOTICES.txt)
+    configure_file("${_file}" "${CMAKE_BINARY_DIR}/mod/greeneye-adapter/${_file}" COPYONLY)
+endforeach()
 target_include_directories(greeneye-adapter PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/host"      # <greeneye/greeneye.h>, <greeneye/jumppatch.h>

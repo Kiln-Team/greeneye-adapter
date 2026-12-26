@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+sdk/include/game_functions/*.g.h linguist-generated
+sdk/include/nlohmann/* linguist-vendored
+knowledge/*.json linguist-generated
+docs/TRANSLATION.md linguist-generated
