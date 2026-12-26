@@ -46,7 +46,10 @@ uint64_t now() {
 void use(const KilnUiApi* ui) {
     g_ui.store(ui && ui->header.size >= offsetof(KilnUiApi, status) + sizeof(ui->status) && ui->status ? ui : nullptr,
                std::memory_order_release);
+    g_seen.store(~(kCaptured | kKeys), std::memory_order_relaxed);
 }
+
+bool available() { return g_ui.load(std::memory_order_acquire) != nullptr; }
 
 bool captured() { return now() & kCaptured; }
 bool keys_blocked() { return now() & kKeys; }

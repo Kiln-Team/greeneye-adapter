@@ -11,6 +11,9 @@ namespace kgreeneye::input {
 // Before the first mod starts. Null, or never called (the server, a Kiln without kiln.ui): Kiln never has the input.
 void use(const KilnUiApi* ui);
 
+// True once use() was given a kiln.ui with status (false on a server or without kiln.ui).
+bool available();
+
 // A Kiln screen takes mouse, keyboard and controllers from the game.
 bool captured();
 // No key press is meant for a mod: captured(), or Kiln's menu, page or wheel is up, or the player types into the game's chat.
