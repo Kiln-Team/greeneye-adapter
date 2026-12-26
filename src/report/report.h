@@ -45,9 +45,24 @@ struct Env {
 void wrote(uintptr_t at, const uint8_t* before, size_t n);
 void forget_writes();  // host tests
 
+// One game function a mod calls by itself (src/kiln/uses.*), and whether kiln.gate.functions prepare_call bound it.
+struct UsedFunction {
+    std::string mod;
+    std::string function;  // Kiln's id ("ui.dispatchCommand")
+    bool bound = false;
+    std::string why;       // empty when bound; else why it was not bound
+};
+void note_used(const UsedFunction& u);  // any thread
+void forget_used();                     // host tests
+uint64_t used_revision();
+std::vector<UsedFunction> used_snapshot();
+
 // `knowledge`: an array of the knowledge/<id>.json documents.
 nlohmann::json build(const Header& header, const std::vector<Mod>& mods, const record::Snapshot& record,
-                     const nlohmann::json& knowledge, const Env& env);
+                     const nlohmann::json& knowledge, const Env& env,
+                     const std::vector<UsedFunction>& used = {});
+// The game functions `id` calls itself on this side, from its knowledge ("calls").
+std::vector<std::string> calls_of(const nlohmann::json& knowledge, const std::string& id, bool server);
 // The fields of the game's things that `id`'s own code writes on this side, from its knowledge ("inPlace").
 std::vector<std::string> in_place(const nlohmann::json& knowledge, const std::string& id, bool server);
 // Says them to Kiln's Gate as `owner`'s, the mod's, which then names it among their writers (declare_in_place: nothing is

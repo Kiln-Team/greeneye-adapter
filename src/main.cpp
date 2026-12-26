@@ -270,8 +270,13 @@ std::vector<report::Mod> report_mods() {
 void declare_writes(const std::string& id) {
     const std::vector<std::string> refs = report::in_place(report::knowledge(), id, g_side == KILN_SIDE_SERVER);
     const auto* gate = H.service<KilnGateApi>(KILN_GATE_SERVICE, KILN_GATE_VERSION);
-    if (refs.empty() || !gate || !gate->declare_in_place) return;
-    if (const std::string refused = report::declare_in_place(*gate, gate_owner_of(id), refs); !refused.empty())
+    if (refs.empty() || !gate ||
+        gate->header.size < offsetof(KilnGateApi, declare_in_place) + sizeof(gate->declare_in_place) ||
+        !gate->declare_in_place)
+        return;
+    const KilnOwner owner = gate_owner_of(id);
+    if (!owner) return;
+    if (const std::string refused = report::declare_in_place(*gate, owner, refs); !refused.empty())
         Log("%s: %s", id.c_str(), refused.c_str());
 }
 
