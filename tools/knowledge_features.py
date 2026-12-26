@@ -265,7 +265,7 @@ MODS = [
         F("Players with the mod see each other's light, without a server mod", "31"),
         F("Editing the settings file takes effect at once; developer tools in test builds", "32,34", quiet=True),
     ]),
-    Mod("town-portals-enshrouded", "town-portals-enshrouded/mod.json", short="town-portals", features=[
+    Mod("town-portals-enshrouded", "../ref-new/town-portals-enshrouded-2.0.15/mod.json", short="town-portals", features=[
         F("Finds the places in the game it needs", "1-2", quiet=True),
         F("T opens a portal home. You travel when the other side has loaded", "3-12,35-37",
           writes=["the teleport target"], own="Kiln's teleport moves a player at once, this waits for the far side",

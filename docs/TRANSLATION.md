@@ -217,7 +217,7 @@ Without touching the game's code or data:
 - The map mod's live view can ask for fill lights and a spark
 - Players with the mod see each other's light, without a server mod
 
-## Town Portals 2.0.14
+## Town Portals 2.0.15
 
 `town-portal`, in the game and on the server
 

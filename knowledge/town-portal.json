@@ -2,7 +2,7 @@
  "format": 1,
  "id": "town-portal",
  "name": "Town Portals",
- "version": "2.0.14",
+ "version": "2.0.15",
  "side": "both",
  "writes": [
   {
