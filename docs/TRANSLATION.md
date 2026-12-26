@@ -1,29 +1,34 @@
 # What each Greeneye mod does, and what of it goes through Kiln
 
-Made by `tools/knowledge.py` from a reading of the mods' sources; change that, not this page. It says what the mods' code does. Nothing here has been tried in the running game yet.
+This page describes the released mods from their source code. Nothing here has been tried in the running game yet.
+Edit the inputs to `tools/knowledge.py` to update this page.
 
-The mods run as they are. What the adapter changes is how their code gets into the game: a hook a mod asks for becomes a Kiln hook, so that Kiln mods and Greeneye mods can work on the same function, and a single call a mod takes over becomes a Kiln wrapper on that call where Kiln has a name for it. Everything else stays the mod's own: what it calls in the game, what it writes there and what it draws. For functions a mod calls itself, the adapter tells Kiln's function service that the mod uses them (`prepare_call` for `advanced` and `service` functions; `internal` ones are listed in `greeneye-adapter.json` so `kiln.log` stays readable). Where it writes a value that Kiln's instance registries have, the adapter tells Kiln that the mod writes it itself (`declare_in_place`). Kiln's names below say which part of the game that is, not that Kiln does it. "Noted with Kiln" means that Kiln's Gate lists the changed place and the mod's name.
+The adapter asks Kiln to install hooks and wrap named calls. This lets several mods share a function. A mod still decides what to call, write and draw. Where Kiln cannot install a hook, the adapter can use a jump like Greeneye Loader's. “Noted with Kiln” means that Kiln's Gate records the place and the mod's name.
+
+For each started mod the adapter uses a list of functions found in its source. It asks Kiln to prepare `advanced` and `service` functions on the appropriate tick (`prepare_call`). The report lists `internal` functions without logging them to Kiln. When the mod writes an instance field directly, the adapter declares that field to Kiln (`declare_in_place`). A declaration describes a possible write.
+
+Kiln can send hidden chat lines that reach the server unchanged. The mod still handles the replies. See the [input and chat notes](../README.md#keyboard-and-mouse) for the exceptions.
 
 ## All mods together
 
-Each number counts entries of the audit. One entry is one thing a mod does, sometimes at several places in the game. The places a running game really has, mod by mod, are in `kiln/state/greeneye-adapter.json`.
+This table counts entries in the original audit. One entry may cover several places. The feature lists below also include calls and hooks found in later source checks. The adapter reports the places it found at startup in `kiln/state/greeneye-adapter.json`.
 
 | What the mods do | What becomes of it | Entries |
 |---|---|---|
-| Run their code around a function of the game that Kiln knows by name | A Kiln hook on that function | 81 |
-| Run their code around one Kiln has no name for | A Kiln hook on the address, or Greeneye's own jump where Kiln can't hook, noted with Kiln | 6 |
+| Run their code around a function of the game that Kiln knows by name | A Kiln hook on that function | 82 |
+| Run their code around one Kiln has no name for | A Kiln hook on the address, or Greeneye's own jump where Kiln can't hook, noted with Kiln | 5 |
 | Take over calls that Kiln has a name for | A Kiln wrapper on each such call | 27 |
 | Take over a call Kiln has no name for, the only call of its function | A Kiln hook on that function | 12 |
 | Take over other calls | The calls lead to the mod, as with Greeneye Loader, noted with Kiln | 39 |
 | Change the game's code themselves | Stays, noted with Kiln | 10 |
-| Call the game's functions themselves | Stays; Kiln knows the names for 113 of the entries and is told the mod uses its advanced and service ones | 117 |
-| Write the game's data themselves, some of it for one moment only | Stays; 12 of the entries write values that Kiln's registries have too | 50 |
+| Call the game's functions themselves | Kiln has names for 113 entries | 117 |
+| Write the game's data themselves, some of it for one moment only | 12 entries write values that Kiln's registries have too | 50 |
 
 30 more entries are left out: not the game's own code or data in a released mod, but 12 between two mods or to Windows and Steam, 9 that say how others are done or do them a second way, 6 for developers' builds, 3 about the mod's own things.
 
-A mod that looks up a Windows function while it runs (`GetProcAddress`) is not seen doing so; a code change it makes that way is missing from the report.
+The adapter cannot track every Windows function a mod looks up at runtime. Code changes made through those functions may be missing from the report.
 
-Settings, keys, starting up and reloading are left out below: every mod has them, and they touch nothing of the game.
+The tables omit routine settings, key bindings, startup and reload steps.
 
 ## What several mods share
 
@@ -40,21 +45,21 @@ Settings, keys, starting up and reloading are left out below: every mod has them
 | What it does | Its code in the game | What it does to the game itself |
 |---|---|---|
 | A shockwave knocks enemies back when you land like a hero |  | The mod's companion plays the effect and the explosion through Kiln's own service. |
-| Jump again in the air, call an updraft twice and skip the roll after a braced landing | Takes over calls of `abilities.abilityTest`, `abilities.startSequence`, `abilities.triggerSequence`, `players.jumpStep`, `skills.isUnlocked`. 1 place without a name in Kiln. |  |
-| Stamina and mana never run out while gliding or air jumping |  | Writes stamina and mana. Kiln's registry shows it as `playerState.attributes.stamina`, `playerState.attributes.mana`. |
+| Jump again in the air, call an updraft twice and skip the roll after a braced landing | Takes over calls of `abilities.abilityTest`, `abilities.startSequence`, `abilities.triggerSequence`, `players.jumpStep`, `skills.isUnlocked`. 1 place without a name in Kiln. | Uses 1 function of the game. |
+| Stamina and mana never run out while gliding or air jumping |  | Writes stamina and mana. Uses 1 function of the game. Kiln's registry shows it as `playerState.attributes.stamina`, `playerState.attributes.mana`. |
 | The next flight starts with all your air jumps and updrafts again |  | Writes jump state. Kiln's registry shows it as `playerState.airJumpsUsed`, `playerState.updraftUsed`. |
 | A longer countdown above the world border | Hook on `players.outsideZoneTick`. Takes over calls of `world.iterNext`. | Writes the countdown. Kiln's registry shows it as `playerState.outsideCountdown`. |
 | Dive, steer tighter, glide slower, boost, loop and hover, with the speed reaching your character | Takes over calls of `combat.actorStateTest`, `content.itemRegistryFind`, `players.terminalFallSpeed`, `world.iterNext`. Hook on `creatureFlight.flyingStep`, `rules.glideStep`. | Writes velocity. Uses 4 functions of the game. Kiln's registry shows it as `playerState.velocity.x`, `playerState.velocity.y`, `playerState.velocity.z`. |
 | No fall damage | Takes over calls of `world.iterNext`. |  |
-| The camera, the glider wing, your body and your gear move along with the tricks | Takes over calls of `camera.transform`, `render.sceneInstanceTransform`, `render.skeletonSubmit`. Hook on `players.equipmentVisibility`. |  |
+| The camera, the glider wing, your body and your gear move along with the tricks | Takes over calls of `camera.transform`, `render.sceneInstanceTransform`, `render.skeletonSubmit`. Hook on `players.equipmentVisibility`. | Writes camera position. Kiln's registry shows it as `localCamera.position.x`, `localCamera.position.y`, `localCamera.position.z`. |
+| Knows where you are and when you land |  | Uses 1 function of the game. |
 | Fast travel while gliding, hanging still in the air while the spell plays | Takes over calls of `combat.actorStateTest`. Hook on `players.travelRefusal`. | Writes velocity. Kiln's registry shows it as `playerState.velocity.x`, `playerState.velocity.y`, `playerState.velocity.z`. |
 | Aim a dive at the ground, a building or an object and let it fly you there | Hook on `vfx.fxUpdate`. | Writes steering. Uses 2 functions of the game. Kiln has no field for the player's steering input. |
-| Mining cursor and spray effects from the game, and the glide hotbar hidden | Hook on `ui.playStateUi`. | Uses 5 functions of the game. |
+| Mining cursor and spray effects from the game, and the glide hotbar hidden | Hook on `ui.playStateUi`. | Uses 6 functions of the game. |
 | A settings panel in the game's look, with key hints, previews and the controller | Takes over calls of `ui.hintRow`. | Uses 11 functions of the game. |
 
 Without touching the game's code or data:
 
-- Knows where you are and when you land
 - Your hero shouts and the air roars
 - Tells the map mod you are gliding and keeps the flight through a reload
 
@@ -102,7 +107,7 @@ Without touching the game's code or data:
 | Hold on the world map to teleport where you point, at a pin or your grave, also with a controller | Hook on `ui.mapInput`. |  |
 | The map stays still while you hold |  | Writes the map's hold. Uses 1 function of the game. Kiln has no field for the map's hold. |
 | A hold ring, countdown and arrival notices in the game's look, with a portrait, in your language | Hook on `ui.commandLoop`, `ui.playStateUi`. | Uses 14 functions of the game. |
-| Asks the host to teleport you on someone else's server, also with text chat off |  | Writes the text chat switch. Uses 1 function of the game. Kiln cannot send a hidden chat line for a mod. |
+| Asks the host to teleport you on someone else's server, also with text chat off |  | Writes the text chat switch. Uses 1 function of the game. |
 | The game's own teleport cast, also where the game forbids travel, in the air and under water | Hook on `players.travelRefusal`. Takes over calls inside `world.playerSystem`. | Writes the teleport cast. Kiln has no call that starts a player's teleport. |
 | You arrive on solid ground, and the first trip plays a prank | Hook on `chat.chatLogAdd`, `net.serverReceive`, `queries.resetBoundsSet`. Takes over calls inside `world.guardedTeleportUpdate`, `world.teleportLanding`. | Writes the teleport target. Uses 5 functions of the game. Kiln's teleport moves a player at once, this waits for the ground and can bring you back. |
 | Stays under the world's ceiling and knows the ground far away | Hook on `world.groundQuery`. |  |
@@ -120,11 +125,11 @@ Without touching the game's code or data:
 |---|---|---|
 | Knows the chests and items of the game | Hook on `content.itemRegistryFind`. Takes over calls of `world.iterBegin`. |  |
 | Sort twice to deposit your stacks into every chest of the base, keeping what you marked | Hook on `items.areaDeposit`, `items.quickStack`, `ui.commandLoop`, `ui.dispatchCommand`, `ui.itemSlotDraw`. Takes over calls of `world.collectEvents`, `world.entityRecord`. | Writes item counts. Uses 6 functions of the game. The marked amounts are hidden from the game's own deposit for that one step. Kiln's registry shows it as `inventoryState.slots`. |
-| Works on other people's servers over hidden chat lines, also with text chat off | Hook on `chat.chatLogAdd`, `net.serverReceive`. Takes over calls of `gameplay.emitEvent`. | Writes the text chat switch. Uses 1 function of the game. Kiln cannot send a hidden chat line for a mod. |
+| Works on other people's servers over hidden chat lines, also with text chat off | Hook on `chat.chatLogAdd`, `net.serverReceive`. Takes over calls of `gameplay.emitEvent`. | Writes the text chat switch. Uses 1 function of the game. |
 | Knows which player you are, your base and its chests and item names |  | Uses 1 function of the game. |
 | Lock items with a key so they are never deposited, with a teal frame on them | Hook on `ui.drawImageColour`. | Uses 1 function of the game. |
 | A deposit report in your chat |  | Uses 1 function of the game. |
-| Chests that got items glow green, even through walls | Takes over calls of `render.outlineColour`, `world.iterNext`. Hook on `ui.spatialHud`. | Uses 1 function of the game. |
+| Chests that got items glow green, even through walls | Takes over calls of `render.outlineColour`, `world.iterNext`. Hook on `ui.spatialHud`. | Uses 4 functions of the game. |
 | Key hints in the game's hint bar | Hook on `ui.actionHint`, `ui.actionHints`. |  |
 
 Without touching the game's code or data:
@@ -139,15 +144,15 @@ Without touching the game's code or data:
 | What it does | Its code in the game | What it does to the game itself |
 |---|---|---|
 | Knows the game's items, their pictures and the recipes you have | Hook on `content.itemRegistryFind`, `ui.commandLoop`, `ui.image`. Takes over calls of `world.iterBegin`. |  |
-| Shift+F opens a search box with suggestions, in your language | Takes over calls of `chat.textInputState`. Hook on `ui.playStateUi`. 1 place without a name in Kiln. | Uses 6 functions of the game. |
+| Shift+F opens a search box with suggestions, in your language | Takes over calls of `chat.textInputState`. Hook on `ui.playStateUi`. 1 place without a name in Kiln. | Uses 13 functions of the game. |
 | Typing and the mouse go to the search box, not the game |  | Writes typing state and mouse speed. Kiln has no field for the text box's state or the mouse speed. |
-| Also searches from the Skills page | Hook on `skills.treePage`. Takes over calls of `ui.actionHint`, `ui.actionHints`. | Uses 1 function of the game. |
-| Found chests glow, show through walls and on a compass strip | Takes over calls of `render.instanceStage`, `world.iterNext`. Hook on `render.outlineColour`, `ui.spatialHud`. 1 place without a name in Kiln. | Uses 7 functions of the game. |
+| Also searches from the Skills page | Hook on `skills.treePage`. Takes over calls of `ui.actionHint`, `ui.actionHints`. | Uses 3 functions of the game. |
+| Found chests glow, show through walls and on a compass strip | Takes over calls of `render.instanceStage`, `world.iterNext`. Hook on `render.outlineColour`, `ui.spatialHud`. 1 place without a name in Kiln. | Uses 8 functions of the game. |
 | Found items light up in chests, windows, crafting and on their icons | Hook on `ui.chestWindow`, `ui.drawImageColour`, `ui.itemIcon`, `ui.itemSlotDraw`. | Uses 4 functions of the game. |
 | Marks sit under the map mod's minimap, and the map mod can pin and borrow the search |  | Writes draw order. |
 | Knows your base, what is in every chest and what you have unlocked |  | Uses 3 functions of the game. |
 
-## Greeneye's Autoloot 1.3.0
+## Greeneye's Autoloot 1.4.2
 
 `auto-loot`, in the game and on the server
 
@@ -155,13 +160,14 @@ Without touching the game's code or data:
 |---|---|---|
 | Loots corpses, chests, plants and objects around you by itself | Hook on `items.areaLootSystem`. | Uses 6 functions of the game. |
 | Reaches further and picks items up at once |  | Changes the game's code. The game has no setting for reach or instant pickup. |
-| Leaves what you don't want on the ground or in the corpse | Takes over calls of `world.spatialQuery`. 1 place without a name in Kiln. |  |
+| Checks your pickup key and auto-collect setting before filtering loose loot and corpses | Takes over calls of `items.lootSourceInventory`, `world.spatialQuery`. | Uses 1 function of the game. |
 | Salvages looted gear by itself | 1 place without a name in Kiln. | Writes salvage requests. Kiln has no call that asks the game to salvage for a player. |
-| Works on other people's servers: commands, answers and per-player lists over chat | Hook on `chat.chatLogAdd`. 1 place without a name in Kiln. | Uses 2 functions of the game. |
+| Exchanges commands, answers and per-player lists over chat on other people's servers | Hook on `chat.chatLogAdd`, `net.serverReceive`. | Uses 2 functions of the game. |
 | Knows every item's name, category, rarity and level | Hook on `content.itemRegistryFind`. |  |
-| A window in the game's look (Shift+L) with news of what was salvaged or left | Takes over calls of `chat.textInputState`. Hook on `ui.commandLoop`, `ui.playStateUi`. | Writes typing state and key hints. Uses 15 functions of the game. |
+| A window in the game's look (Shift+L) with news of what was salvaged or left | Takes over calls of `chat.textInputState`. Hook on `ui.commandLoop`, `ui.playStateUi`. | Writes typing state and key hints. Uses 24 functions of the game. |
+| Marks items and shows the shortcut to change the list | Hook on `ui.actionHint`, `ui.actionHints`, `ui.drawImageColour`, `ui.itemSlotDraw`. |  |
 | The mouse does not turn the camera while the window is open |  | Writes mouse speed. Kiln has no field for the mouse speed. |
-| A ring shows the pickup radius on the ground |  | Uses 5 functions of the game. |
+| A ring shows the pickup radius on the ground |  | Uses 6 functions of the game. |
 
 ## HD Map and Minimap 1.3.2
 
@@ -180,7 +186,7 @@ Without touching the game's code or data:
 |---|---|---|
 | Travel to a Return Beacon you reached, from the world map | Hook on `ui.mapMarkerMenu`, `ui.menuButton`. | Uses 1 function of the game. |
 | A loading screen and notices in the game's look, with a picture of the hall, in your language | Hook on `ui.commandLoop`, `ui.playStateUi`. | Uses 14 functions of the game. |
-| Asks the host and travels over hidden chat lines, also with text chat off | Hook on `chat.chatLogAdd`. | Writes the text chat switch. Uses 1 function of the game. Kiln cannot send a hidden chat line for a mod. |
+| Asks the host and travels over hidden chat lines, also with text chat off | Hook on `chat.chatLogAdd`. | Writes the text chat switch. Uses 1 function of the game. |
 | The host records reached beacons and finished halls per account | Hook on `net.serverReceive`. Takes over calls inside `world.playerSystem`. | Uses 3 functions of the game. |
 | Moves you there with the game's own teleport once the ground has loaded | Takes over calls inside `world.guardedTeleportUpdate`, `world.teleportLanding`. | Writes the teleport target. Uses 4 functions of the game. Kiln's teleport moves a player at once, this waits for the ground. |
 
@@ -210,21 +216,21 @@ Without touching the game's code or data:
 
 | What it does | Its code in the game | What it does to the game itself |
 |---|---|---|
-| T opens a portal home; walking through moves you once the far side has loaded | Takes over calls inside `world.guardedTeleportUpdate`, `world.playerSystem`, `world.teleportLanding`. | Writes the teleport target. Uses 6 functions of the game. Kiln's teleport moves a player at once, this waits for the far side. |
+| T opens a portal home. You travel when the other side has loaded | Takes over calls inside `world.guardedTeleportUpdate`, `world.playerSystem`, `world.teleportLanding`. | Writes the teleport target. Uses 8 functions of the game. Kiln's teleport moves a player at once, this waits for the far side. |
 | Portals and travel are shared between players, also with text chat off | Hook on `chat.chatLogAdd`, `world.observerList`. | Uses 1 function of the game. |
 | The area round a portal end stays loaded and alive | Hook on `net.serverReceive`, `world.despawnGather`, `world.groundQuery`, `world.sceneCellUnload`. | Writes streaming around portals. Kiln has no field for what a player's surroundings are. |
 | Water flows through a portal | Hook on `queries.waterServerUpdate`. | Uses 3 functions of the game. |
-| You cast with your own animation | 2 places without a name in Kiln. | Uses functions of the game. |
-| Prompts and names in the game's look and words, with the keys and volume you set in the game | Hook on `ui.commandLoop`, `ui.playStateUi`. | Uses 11 functions of the game. |
-| Sounds and voice lines near portals |  | Uses 2 functions of the game. |
-| Look through a portal at the live far side | Hook on `render.mipSolver`, `render.pipelineShaderCreate`, `render.projectionDescription`, `render.projectionMatrix`, `render.renderScale`, `render.sceneBind`, `render.sceneCreate`, `render.sceneTick`, `render.viewCreate`, `render.viewDestroy`, `render.view`. 5 places without a name in Kiln. | Uses 33 functions of the game and some without a name in Kiln. |
+| You cast with your own animation | 2 places without a name in Kiln. | Uses 1 function of the game and some without a name in Kiln. |
+| Prompts and names in the game's look and words, with the keys and volume you set in the game | Hook on `ui.commandLoop`, `ui.playStateUi`. | Uses 18 functions of the game. |
+| Sounds and voice lines near portals |  | Uses 3 functions of the game. |
+| Look through a portal at the live far side | Hook on `render.mipSolver`, `render.pipelineShaderCreate`, `render.projectionDescription`, `render.projectionMatrix`, `render.renderScale`, `render.sceneBind`, `render.sceneCreate`, `render.sceneTick`, `render.viewCreate`, `render.viewDestroy`, `render.view`. 5 places without a name in Kiln. | Uses 38 functions of the game and some without a name in Kiln. |
+| The portal surface, its light and stored pictures drawn with the mod's own shaders |  | Uses 4 functions of the game. |
 
 Without touching the game's code or data:
 
-- The portal surface, its light and stored pictures drawn with the mod's own shaders
 - The view from home is kept on disk; other mods can show the portals; settings in Kiln
 
-## The Worst Map Mod 1.4.7
+## The Worst Map Mod 1.4.9
 
 `unlock-map-markers`, in the game
 
@@ -240,8 +246,8 @@ Without touching the game's code or data:
 | Chat lines of the mod's own protocol stay out of the chat | Hook on `chat.chatLogAdd`. |  |
 | Outlines show chests and veins through walls | Takes over calls of `render.instanceStage`, `world.iterNext`. 2 places without a name in Kiln. | Uses 8 functions of the game. |
 | Wells and barrels you build show as water | Takes over calls of `world.iterBegin`. |  |
-| A live 3D view and base photos at noon and midnight | Takes over calls of `camera.transform`, `render.projectionMatrix`. Hook on `render.brickFocus`, `render.sceneMesher`. | Writes camera and time of day, light reach and mouse and key input. Only while the view or a photo runs. Kiln's registry shows it as `localCamera.fov`. |
-| Sharper HD map pictures and vein surfaces | 2 places without a name in Kiln. | Changes the game's code. Uses 13 functions of the game and some without a name in Kiln. |
+| A live 3D view and base photos at noon and midnight | Takes over calls of `camera.transform`, `render.projectionMatrix`. Hook on `render.brickFocus`, `render.sceneMesher`. | Writes camera and time of day, light reach and mouse and key input. Only while the view or a photo runs. Kiln's registry shows it as `localCamera.position.x`, `localCamera.position.y`, `localCamera.position.z`, `localCamera.fov`. |
+| Sharper HD map pictures and vein surfaces | 2 places without a name in Kiln. | Changes the game's code. Uses 19 functions of the game and some without a name in Kiln. |
 | The minimap takes the mouse and the controller when you want it |  | Writes mouse speed. Kiln has no field for the mouse speed. |
 | Draws its panels with the game's UI toolkit |  | Writes draw order and the map's edge. Uses 24 functions of the game. |
 | Asks the server, measures the ground and reads quests, lore and your explored map |  | Uses 3 functions of the game. |

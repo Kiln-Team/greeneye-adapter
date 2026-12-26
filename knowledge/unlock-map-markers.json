@@ -2,7 +2,7 @@
  "format": 1,
  "id": "unlock-map-markers",
  "name": "The Worst Map Mod",
- "version": "1.4.7",
+ "version": "1.4.9",
  "side": "client",
  "writes": [
   {
@@ -400,6 +400,18 @@
    ],
    "fields": [
     {
+     "ref": "localCamera.position.x",
+     "how": "writes in place"
+    },
+    {
+     "ref": "localCamera.position.y",
+     "how": "writes in place"
+    },
+    {
+     "ref": "localCamera.position.z",
+     "how": "writes in place"
+    },
+    {
      "ref": "localCamera.fov",
      "how": "writes in place"
     }
@@ -419,15 +431,31 @@
   {
    "what": "Sharper HD map pictures and vein surfaces",
    "side": "client",
-   "unnamed": 4,
-   "kinds": {
-    "call": 1,
-    "hook": 1,
-    "kiln": 1,
-    "patch": 1,
-    "redirect": 1
-   },
    "functions": [
+    {
+     "id": "preview.imageRelease",
+     "how": "called"
+    },
+    {
+     "id": "render.cmdChunkAlloc",
+     "how": "called"
+    },
+    {
+     "id": "ui.bindImage",
+     "how": "called"
+    },
+    {
+     "id": "ui.imageRegister",
+     "how": "called"
+    },
+    {
+     "id": "ui.imageUnregister",
+     "how": "called"
+    },
+    {
+     "id": "ui.imageUpload",
+     "how": "called"
+    },
     {
      "id": "render.downloadCreate",
      "how": "called"
@@ -492,7 +520,15 @@
      "id": "render.viewDestroy",
      "how": "used"
     }
-   ]
+   ],
+   "unnamed": 4,
+   "kinds": {
+    "call": 1,
+    "hook": 1,
+    "kiln": 1,
+    "patch": 1,
+    "redirect": 1
+   }
   },
   {
    "what": "The minimap takes the mouse and the controller when you want it",
@@ -730,6 +766,10 @@
    "side": "client"
   },
   {
+   "id": "preview.imageRelease",
+   "side": "client"
+  },
+  {
    "id": "queries.voxelRay",
    "side": "client"
   },
@@ -739,6 +779,10 @@
   },
   {
    "id": "quests.byId",
+   "side": "client"
+  },
+  {
+   "id": "render.cmdChunkAlloc",
    "side": "client"
   },
   {
@@ -830,6 +874,10 @@
    "side": "client"
   },
   {
+   "id": "ui.bindImage",
+   "side": "client"
+  },
+  {
    "id": "ui.bindingRow",
    "side": "client"
   },
@@ -883,6 +931,18 @@
   },
   {
    "id": "ui.image",
+   "side": "client"
+  },
+  {
+   "id": "ui.imageRegister",
+   "side": "client"
+  },
+  {
+   "id": "ui.imageUnregister",
+   "side": "client"
+  },
+  {
+   "id": "ui.imageUpload",
    "side": "client"
   },
   {
@@ -973,6 +1033,18 @@
  "inPlace": [
   {
    "ref": "localCamera[*].fov",
+   "side": "client"
+  },
+  {
+   "ref": "localCamera[*].position.x",
+   "side": "client"
+  },
+  {
+   "ref": "localCamera[*].position.y",
+   "side": "client"
+  },
+  {
+   "ref": "localCamera[*].position.z",
    "side": "client"
   },
   {

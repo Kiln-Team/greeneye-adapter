@@ -23,7 +23,7 @@
    }
   },
   {
-   "what": "T opens a portal home; walking through moves you once the far side has loaded",
+   "what": "T opens a portal home. You travel when the other side has loaded",
    "side": "both",
    "functions": [
     {
@@ -39,6 +39,10 @@
      "how": "a call inside it redirected"
     },
     {
+     "id": "world.markWritten",
+     "how": "called"
+    },
+    {
      "id": "world.notifyTeleport",
      "how": "called"
     },
@@ -52,6 +56,10 @@
     },
     {
      "id": "world.queuePush",
+     "how": "called"
+    },
+    {
+     "id": "world.readOther",
      "how": "called"
     },
     {
@@ -163,6 +171,12 @@
   {
    "what": "You cast with your own animation",
    "side": "client",
+   "functions": [
+    {
+     "id": "items.writeComponentTick",
+     "how": "called"
+    }
+   ],
    "unnamed": 3,
    "kinds": {
     "call": 1,
@@ -174,16 +188,44 @@
    "side": "client",
    "functions": [
     {
+     "id": "skills.uiLayerBegin",
+     "how": "called"
+    },
+    {
+     "id": "skills.uiLayerEnd",
+     "how": "called"
+    },
+    {
      "id": "ui.commandLoop",
      "how": "hooked"
+    },
+    {
+     "id": "ui.drawImageSubUv",
+     "how": "called"
+    },
+    {
+     "id": "ui.frameEnd",
+     "how": "called"
     },
     {
      "id": "ui.locaText",
      "how": "called"
     },
     {
+     "id": "ui.nativeTextDraw",
+     "how": "called"
+    },
+    {
+     "id": "ui.nativeTextLine",
+     "how": "called"
+    },
+    {
      "id": "ui.playStateUi",
      "how": "hooked"
+    },
+    {
+     "id": "ui.uiScopeOpen",
+     "how": "called"
     },
     {
      "id": "ui.bindingRow",
@@ -238,10 +280,11 @@
   {
    "what": "Sounds and voice lines near portals",
    "side": "client",
-   "kinds": {
-    "sound": 2
-   },
    "functions": [
+    {
+     "id": "ui.playSound",
+     "how": "called"
+    },
     {
      "id": "vfx.destroyInstance",
      "how": "called"
@@ -250,12 +293,23 @@
      "id": "vfx.setSettings",
      "how": "called"
     }
-   ]
+   ],
+   "kinds": {
+    "sound": 2
+   }
   },
   {
    "what": "Look through a portal at the live far side",
    "side": "client",
    "functions": [
+    {
+     "id": "preview.imageRelease",
+     "how": "called"
+    },
+    {
+     "id": "preview.imageSize",
+     "how": "called"
+    },
     {
      "id": "render.mipSolver",
      "how": "hooked"
@@ -275,6 +329,10 @@
     {
      "id": "render.renderScale",
      "how": "hooked"
+    },
+    {
+     "id": "render.resolveHandle",
+     "how": "called"
     },
     {
      "id": "render.sceneBind",
@@ -299,6 +357,22 @@
     {
      "id": "render.viewDestroy",
      "how": "hooked"
+    },
+    {
+     "id": "ui.bindImage",
+     "how": "called"
+    },
+    {
+     "id": "ui.imageRegister",
+     "how": "called"
+    },
+    {
+     "id": "ui.imageUpload",
+     "how": "called"
+    },
+    {
+     "id": "vfx.setTransform",
+     "how": "called"
     },
     {
      "id": "build.tlsfAllocate",
@@ -374,7 +448,7 @@
     },
     {
      "id": "render.importImage",
-     "how": "called"
+     "how": "used"
     },
     {
      "id": "render.instanceBind",
@@ -458,7 +532,7 @@
     },
     {
      "id": "render.viewUpdate",
-     "how": "called"
+     "how": "used"
     }
    ],
    "unnamed": 7,
@@ -471,6 +545,24 @@
   {
    "what": "The portal surface, its light and stored pictures drawn with the mod's own shaders",
    "side": "client",
+   "functions": [
+    {
+     "id": "render.cmdChunkAlloc",
+     "how": "called"
+    },
+    {
+     "id": "render.passDeclareUse",
+     "how": "called"
+    },
+    {
+     "id": "render.passFlushBarriers",
+     "how": "called"
+    },
+    {
+     "id": "ui.imageUnregister",
+     "how": "called"
+    }
+   ],
    "kinds": {
     "gpu": 1
    }
@@ -560,6 +652,18 @@
  ],
  "calls": [
   {
+   "id": "items.writeComponentTick",
+   "side": "client"
+  },
+  {
+   "id": "preview.imageRelease",
+   "side": "client"
+  },
+  {
+   "id": "preview.imageSize",
+   "side": "client"
+  },
+  {
    "id": "queries.voxelRay",
    "side": "both"
   },
@@ -573,6 +677,10 @@
   },
   {
    "id": "render.bindingLayoutRelease",
+   "side": "client"
+  },
+  {
+   "id": "render.cmdChunkAlloc",
    "side": "client"
   },
   {
@@ -616,10 +724,6 @@
    "side": "client"
   },
   {
-   "id": "render.importImage",
-   "side": "client"
-  },
-  {
    "id": "render.instanceBind",
    "side": "client"
   },
@@ -648,11 +752,23 @@
    "side": "client"
   },
   {
+   "id": "render.passDeclareUse",
+   "side": "client"
+  },
+  {
    "id": "render.passEnd",
    "side": "client"
   },
   {
+   "id": "render.passFlushBarriers",
+   "side": "client"
+  },
+  {
    "id": "render.removeInstances",
+   "side": "client"
+  },
+  {
+   "id": "render.resolveHandle",
    "side": "client"
   },
   {
@@ -696,7 +812,15 @@
    "side": "client"
   },
   {
-   "id": "render.viewUpdate",
+   "id": "skills.uiLayerBegin",
+   "side": "client"
+  },
+  {
+   "id": "skills.uiLayerEnd",
+   "side": "client"
+  },
+  {
+   "id": "ui.bindImage",
    "side": "client"
   },
   {
@@ -720,7 +844,15 @@
    "side": "client"
   },
   {
+   "id": "ui.drawImageSubUv",
+   "side": "client"
+  },
+  {
    "id": "ui.fillWidget",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameEnd",
    "side": "client"
   },
   {
@@ -740,11 +872,39 @@
    "side": "client"
   },
   {
+   "id": "ui.imageRegister",
+   "side": "client"
+  },
+  {
+   "id": "ui.imageUnregister",
+   "side": "client"
+  },
+  {
+   "id": "ui.imageUpload",
+   "side": "client"
+  },
+  {
    "id": "ui.locaText",
    "side": "client"
   },
   {
+   "id": "ui.nativeTextDraw",
+   "side": "client"
+  },
+  {
+   "id": "ui.nativeTextLine",
+   "side": "client"
+  },
+  {
    "id": "ui.nineSlice",
+   "side": "client"
+  },
+  {
+   "id": "ui.playSound",
+   "side": "client"
+  },
+  {
+   "id": "ui.uiScopeOpen",
    "side": "client"
   },
   {
@@ -756,11 +916,19 @@
    "side": "client"
   },
   {
+   "id": "vfx.setTransform",
+   "side": "client"
+  },
+  {
    "id": "world.currentEntityId",
    "side": "both"
   },
   {
    "id": "world.entityComponent",
+   "side": "both"
+  },
+  {
+   "id": "world.markWritten",
    "side": "both"
   },
   {
@@ -773,6 +941,10 @@
   },
   {
    "id": "world.queuePush",
+   "side": "both"
+  },
+  {
+   "id": "world.readOther",
    "side": "both"
   },
   {

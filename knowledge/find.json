@@ -62,7 +62,23 @@
      "how": "one call redirected"
     },
     {
+     "id": "skills.uiLayerBegin",
+     "how": "called"
+    },
+    {
+     "id": "skills.uiLayerEnd",
+     "how": "called"
+    },
+    {
+     "id": "ui.childFrame",
+     "how": "called"
+    },
+    {
      "id": "ui.dispatchCommand",
+     "how": "called"
+    },
+    {
+     "id": "ui.frameEnd",
      "how": "called"
     },
     {
@@ -70,8 +86,20 @@
      "how": "called"
     },
     {
+     "id": "ui.nativeTextDraw",
+     "how": "called"
+    },
+    {
+     "id": "ui.nativeTextLine",
+     "how": "called"
+    },
+    {
      "id": "ui.playStateUi",
      "how": "hooked"
+    },
+    {
+     "id": "ui.uiScopeOpen",
+     "how": "called"
     },
     {
      "id": "ui.closeKeyboard",
@@ -134,6 +162,14 @@
     {
      "id": "ui.chestFooter",
      "how": "called"
+    },
+    {
+     "id": "ui.subLayerPop",
+     "how": "called"
+    },
+    {
+     "id": "ui.subLayerPush",
+     "how": "called"
     }
    ],
    "kinds": {
@@ -158,6 +194,10 @@
     {
      "id": "render.outlineColour",
      "how": "hooked"
+    },
+    {
+     "id": "render.outlineInstance",
+     "how": "called"
     },
     {
      "id": "render.outlineSetGroups",
@@ -367,6 +407,10 @@
    "side": "client"
   },
   {
+   "id": "render.outlineInstance",
+   "side": "client"
+  },
+  {
    "id": "render.outlineSetGroups",
    "side": "client"
   },
@@ -379,7 +423,19 @@
    "side": "client"
   },
   {
+   "id": "skills.uiLayerBegin",
+   "side": "client"
+  },
+  {
+   "id": "skills.uiLayerEnd",
+   "side": "client"
+  },
+  {
    "id": "ui.chestFooter",
+   "side": "client"
+  },
+  {
+   "id": "ui.childFrame",
    "side": "client"
   },
   {
@@ -411,6 +467,10 @@
    "side": "client"
   },
   {
+   "id": "ui.frameEnd",
+   "side": "client"
+  },
+  {
    "id": "ui.frameSetSize",
    "side": "client"
   },
@@ -419,11 +479,31 @@
    "side": "client"
   },
   {
+   "id": "ui.nativeTextDraw",
+   "side": "client"
+  },
+  {
+   "id": "ui.nativeTextLine",
+   "side": "client"
+  },
+  {
    "id": "ui.nineSlice",
    "side": "client"
   },
   {
    "id": "ui.projectToScreen",
+   "side": "client"
+  },
+  {
+   "id": "ui.subLayerPop",
+   "side": "client"
+  },
+  {
+   "id": "ui.subLayerPush",
+   "side": "client"
+  },
+  {
+   "id": "ui.uiScopeOpen",
    "side": "client"
   },
   {

@@ -148,8 +148,7 @@
    },
    "writes": [
     "the text chat switch"
-   ],
-   "own": "Kiln cannot send a hidden chat line for a mod"
+   ]
   },
   {
    "what": "Knows which player you are, your base and its chests and item names",
@@ -219,7 +218,19 @@
      "how": "one call redirected"
     },
     {
+     "id": "render.outlineInstance",
+     "how": "called"
+    },
+    {
      "id": "render.outlineSetGroups",
+     "how": "called"
+    },
+    {
+     "id": "ui.childFrame",
+     "how": "called"
+    },
+    {
+     "id": "ui.frameEnd",
      "how": "called"
     },
     {
@@ -353,11 +364,23 @@
    "side": "both"
   },
   {
+   "id": "render.outlineInstance",
+   "side": "client"
+  },
+  {
    "id": "render.outlineSetGroups",
    "side": "client"
   },
   {
+   "id": "ui.childFrame",
+   "side": "client"
+  },
+  {
    "id": "ui.dispatchCommand",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameEnd",
    "side": "client"
   },
   {
