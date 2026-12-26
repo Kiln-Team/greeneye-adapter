@@ -63,10 +63,6 @@
      "how": "called"
     },
     {
-     "id": "world.teleportLanding",
-     "how": "a call inside it redirected"
-    },
-    {
      "id": "world.entityComponent",
      "how": "called"
     }

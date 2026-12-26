@@ -104,7 +104,7 @@ with tempfile.TemporaryDirectory() as tmp:
               f"called vs hook-only also: {f1_fns}")
         text = (root / "out/T.md").read_text()
         check("Some Mod" in text and "A note." in text and "Hook on `world.playerSystem`." in text
-              and "by name | A Kiln hook on that function | 1 |" in text
+              and "Kiln knows the function by name in 1 entries | 1 |" in text
               and "Nothing here has been tried in the running game yet." in text, "the page")
         check(doc["inPlace"] == [{"ref": "playerState[*].attributes.stamina", "side": "client"}], f"in place: {doc}")
         check(run(good, "{}", "--check", more="HOOK_ONLY_ALSO = {('some-mod', 'render.sceneTick')}").returncode == 0,
@@ -176,21 +176,10 @@ with tempfile.TemporaryDirectory() as tmp:
               and "- Counts" in text and "1 about the mod's own things" in text,
               "calls inside a function, and a row that is none of the game's")
 
-    class Exe:  # two calls, of which Kiln names the first
-        sha = "made-up"
-
-        def call_at(self, rva):
-            return {0x10: 0x100, 0x20: 0x100}.get(rva)
-
-        def function_of(self, rva):
-            return None
-
-    put(root / "builds/client/made-up.json", {"symbols": {"firstCall": "0x10"}})
-    lists = knowledge_match.Lists(
-        {"entries": [{"id": "world.x", "symbol": "x", "calls": [{"name": "first", "symbol": "firstCall"}]}]}, [],
-        root / "builds", {"client": Exe()})
-    named = [lists.match({"game": {"rva": rva}})["named"] for rva in ("0x10", "0x10, 0x20", "0x20", "0x30", "")]
-    check(named == [True, False, False, False, False], f"a row all of whose calls Kiln names: {named}")
+    known = json.loads(knowledge.EXPECTED.read_text())
+    counted = "\n".join(knowledge.places_counted())
+    total = sum(mod["routes"].get("named call", 0) for mod in known["all"]["mods"].values())
+    check(total > 0 and f"| {knowledge.ROUTES['named call']} | {total} |" in counted, "the places the rehearsal counted")
 
     try:
         knowledge_match.Lists({"entries": []}, [[{"id": "world.gone"}]], root, {})

@@ -18,6 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+EXPECTED = ROOT / "tests/rehearsal_expected.json"
 WAVE = Path("/mnt/Dongus/kiln-wave/greeneye")
 KILN = Path(os.environ.get("KILN_REF", WAVE / "wt/kiln-lab"))
 BINARIES = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
@@ -31,10 +32,36 @@ WHOLE = ["vfx.fxUpdate", "items.areaDeposit", "creatureFlight.flyingStep", "rule
 FUNCTION_KINDS = {"hook": "hooked", "redirect": "one call redirected", "call": "called", "patch": "code changed"}
 INSIDE = "a call inside it redirected"
 # What the lists of new functions (functions/portion*.json) called a function before Kiln had it, and what Kiln calls it.
-RENAMED = {"render.instanceCreate": "render.createInstance", "render.instanceDelete": "render.removeInstances"}
+RENAMED = {"render.instanceCreate": "render.createInstance", "render.instanceDelete": "render.removeInstances",
+           "world.teleportLanding": "world.guardedTeleportUpdate"}  # the last: one function under two names
 GAME_KINDS = {*FUNCTION_KINDS, "state-write"}  # the kinds that touch the game's code or data
 HOWS = {"reads", "writes in place", "same as"}
 MAX_BYTES = 200_000  # all knowledge files together: they go into the DLL
+
+
+# What becomes of the places the mods hook or redirect: the routes of src/record.h, as tests/rehearsal.sh counted them.
+ROUTES = {
+    "function": "A Kiln hook on a function Kiln knows by name",
+    "named call": "A Kiln wrapper on one call that Kiln has a name for",
+    "hook chain": "A Kiln hook on an address Kiln has no name for",
+    "other DLL": "A Kiln hook in another DLL, such as the one for controllers",
+    "call site": "The call leads to the mod, as with Greeneye Loader, noted with Kiln",
+    "own jump": "Greeneye's own jump where Kiln can't hook, noted with Kiln",
+}
+
+
+def places_counted():
+    mods = json.loads(EXPECTED.read_text())["all"]["mods"]
+    counts = {}
+    for name, mod in mods.items():
+        for route, n in mod["routes"].items():
+            if route not in ROUTES:
+                fail(f"{EXPECTED.name}: {name} has a place of the unknown kind {route!r}")
+            counts[route] = counts.get(route, 0) + n
+    return [f"These places were counted when the {len(mods)} mods with a part in the player's game started together over "
+            "the game's own file, without the game running:", "",
+            "| What becomes of a place a mod hooks or redirects | Places |", "|---|---|",
+            *(f"| {text} | {counts.get(route, 0)} |" for route, text in ROUTES.items()), ""]
 
 
 def fail(message):
@@ -166,7 +193,6 @@ class Maker:
         found = []
         if self.lists:
             m = self.lists.match(row)
-            row["_named"] = row["kind"] == "redirect" and m["named"]
             found = m["calls"] if row["kind"] == "redirect" and m["calls"] else m["at"] or m["calls"]
         if not found:
             symbol = str((row.get("game") or {}).get("symbol") or "")
@@ -365,9 +391,8 @@ class Maker:
                 kind, found = row["kind"], row["_functions"]
                 if row["_apart"]:
                     apart[row["_apart"]] = apart.get(row["_apart"], 0) + 1
-                elif kind == "redirect":  # the adapter's order: Kiln's name for the call, the whole function, the call itself
-                    add("redirect named" if row.get("_named") else
-                        "redirect whole" if found and all(f in self.whole for f in found) else "redirect")
+                elif kind == "redirect":
+                    add("redirect")
                 elif kind in ("hook", "call"):
                     add(f"{kind} named" if found else f"{kind} unnamed")
                 elif kind == "patch":
@@ -406,15 +431,9 @@ class Maker:
             "",
             "| What the mods do | What becomes of it | Entries |",
             "|---|---|---|",
-            f"| Run their code around a function of the game that Kiln knows by name | A Kiln hook on that function "
-            f"| {n('hook named')} |",
-            f"| Run their code around one Kiln has no name for | A Kiln hook on the address, or Greeneye's own jump where Kiln "
-            f"can't hook, noted with Kiln | {n('hook unnamed')} |",
-            f"| Take over calls that Kiln has a name for | A Kiln wrapper on each such call | {n('redirect named')} |",
-            f"| Take over a call Kiln has no name for, the only call of its function | A Kiln hook on that function "
-            f"| {n('redirect whole')} |",
-            f"| Take over other calls | The calls lead to the mod, as with Greeneye Loader, noted with Kiln "
-            f"| {n('redirect')} |",
+            f"| Run their code around a function of the game | See the places below. Kiln knows the function by name in "
+            f"{n('hook named')} entries | {n('hook named') + n('hook unnamed')} |",
+            f"| Take over single calls of the game | See the places below | {n('redirect')} |",
             f"| Change the game's code themselves | Stays, noted with Kiln | {n('patch')} |",
             f"| Call the game's functions themselves | Kiln has names for {n('call named')} entries | {calls} |",
             f"| Write the game's data themselves, some of it for one moment only | {n('write field')} entries "
@@ -425,6 +444,7 @@ class Maker:
             left = sum(apart.values())
             out += [f"{left} more {'entry is' if left == 1 else 'entries are'} left out: not the game's own code or data in a released mod, but "
                     + ", ".join(f"{count} {why}" for why, count in sorted(apart.items(), key=lambda x: -x[1])) + ".", ""]
+        out += places_counted()
         out += [
             "The adapter cannot track every Windows function a mod looks up at runtime. Code changes made through "
             "those functions may be missing from the report.",

@@ -212,10 +212,6 @@
     {
      "id": "world.queuePush",
      "how": "called"
-    },
-    {
-     "id": "world.teleportLanding",
-     "how": "a call inside it redirected"
     }
    ],
    "kinds": {

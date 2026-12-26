@@ -91,7 +91,6 @@ class Lists:
             self.by_symbol.setdefault(e.get("symbol"), []).append(e["id"])
         self.exes = exes
         self.at = {side: {} for side in exes}  # rva -> ids
-        self.calls = {side: set() for side in exes}  # where the calls are that Kiln names (wrap_call)
         self.new = set()
         portion = [p for part in portions for p in part]
         for p in portion:
@@ -107,7 +106,6 @@ class Lists:
             for symbol, ids in self.by_symbol.items():
                 if symbol in symbols:
                     self.at[side].setdefault(symbols[symbol], set()).update(ids)
-            self.calls[side].update(symbols[c["symbol"]] for e in entries for c in e.get("calls", []) if c["symbol"] in symbols)
             for p in portion:
                 sig, via = (p.get("sig") or {}).get(side), (p.get("via") or {}).get(side)
                 rva = exe.find(sig) if sig else exe.call_through(via) if via else None
@@ -120,12 +118,10 @@ class Lists:
         return sorted(self.at[side].get(rva, ()))
 
     def match(self, row):
-        """{'at': ids, 'calls': ids, 'in': ids} for the addresses of an audit row, both builds together, and 'named': whether
-        the row gives calls and Kiln names each of them."""
+        """{'at': ids, 'calls': ids, 'in': ids} for the addresses of an audit row, both builds together."""
         game = row.get("game") or {}
         texts = {"client": str(game.get("rva") or ""), "server": str(game.get("serverRva") or "")}
         found = {"at": set(), "calls": set(), "in": set()}
-        named = []
         for field, text in list(texts.items()):
             for label, part in addresses(text, field):
                 if label not in self.exes:
@@ -135,11 +131,10 @@ class Lists:
                 target = exe.call_at(rva)
                 if target is not None:
                     found["calls"].update(self.name(label, target))
-                    named.append(rva in self.calls[label])
                 start = exe.function_of(rva)
                 if start is not None and start != rva:
                     found["in"].update(self.name(label, start))
-        return {**{k: sorted(v) for k, v in found.items()}, "named": bool(named) and all(named)}
+        return {k: sorted(v) for k, v in found.items()}
 
 
 def addresses(text, field):

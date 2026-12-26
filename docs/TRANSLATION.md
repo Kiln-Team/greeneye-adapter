@@ -15,16 +15,24 @@ This table counts entries in the original audit. One entry may cover several pla
 
 | What the mods do | What becomes of it | Entries |
 |---|---|---|
-| Run their code around a function of the game that Kiln knows by name | A Kiln hook on that function | 82 |
-| Run their code around one Kiln has no name for | A Kiln hook on the address, or Greeneye's own jump where Kiln can't hook, noted with Kiln | 5 |
-| Take over calls that Kiln has a name for | A Kiln wrapper on each such call | 27 |
-| Take over a call Kiln has no name for, the only call of its function | A Kiln hook on that function | 12 |
-| Take over other calls | The calls lead to the mod, as with Greeneye Loader, noted with Kiln | 39 |
+| Run their code around a function of the game | See the places below. Kiln knows the function by name in 82 entries | 87 |
+| Take over single calls of the game | See the places below | 78 |
 | Change the game's code themselves | Stays, noted with Kiln | 10 |
 | Call the game's functions themselves | Kiln has names for 113 entries | 117 |
 | Write the game's data themselves, some of it for one moment only | 12 entries write values that Kiln's registries have too | 50 |
 
 30 more entries are left out: not the game's own code or data in a released mod, but 12 between two mods or to Windows and Steam, 9 that say how others are done or do them a second way, 6 for developers' builds, 3 about the mod's own things.
+
+These places were counted when the 11 mods with a part in the player's game started together over the game's own file, without the game running:
+
+| What becomes of a place a mod hooks or redirects | Places |
+|---|---|
+| A Kiln hook on a function Kiln knows by name | 118 |
+| A Kiln wrapper on one call that Kiln has a name for | 139 |
+| A Kiln hook on an address Kiln has no name for | 7 |
+| A Kiln hook in another DLL, such as the one for controllers | 16 |
+| The call leads to the mod, as with Greeneye Loader, noted with Kiln | 4 |
+| Greeneye's own jump where Kiln can't hook, noted with Kiln | 1 |
 
 The adapter cannot track every Windows function a mod looks up at runtime. Code changes made through those functions may be missing from the report.
 
@@ -109,7 +117,7 @@ Without touching the game's code or data:
 | A hold ring, countdown and arrival notices in the game's look, with a portrait, in your language | Hook on `ui.commandLoop`, `ui.playStateUi`. | Uses 14 functions of the game. |
 | Asks the host to teleport you on someone else's server, also with text chat off |  | Writes the text chat switch. Uses 1 function of the game. |
 | The game's own teleport cast, also where the game forbids travel, in the air and under water | Hook on `players.travelRefusal`. Takes over calls inside `world.playerSystem`. | Writes the teleport cast. Kiln has no call that starts a player's teleport. |
-| You arrive on solid ground, and the first trip plays a prank | Hook on `chat.chatLogAdd`, `net.serverReceive`, `queries.resetBoundsSet`. Takes over calls inside `world.guardedTeleportUpdate`, `world.teleportLanding`. | Writes the teleport target. Uses 5 functions of the game. Kiln's teleport moves a player at once, this waits for the ground and can bring you back. |
+| You arrive on solid ground, and the first trip plays a prank | Hook on `chat.chatLogAdd`, `net.serverReceive`, `queries.resetBoundsSet`. Takes over calls inside `world.guardedTeleportUpdate`. | Writes the teleport target. Uses 5 functions of the game. Kiln's teleport moves a player at once, this waits for the ground and can bring you back. |
 | Stays under the world's ceiling and knows the ground far away | Hook on `world.groundQuery`. |  |
 | No fall damage and a slower fall while you travel, and your glider afterwards | Takes over calls inside `players.fallDamage`, `players.fallDetection`, `players.glider`, `players.gravity`, `players.motion`. | Writes fall damage, falling speed and the glider. Kiln's registry shows it as `playerState.pendingFallDamage`, `playerState.gliderBlocked`, `playerState.velocity.y`. |
 
@@ -188,7 +196,7 @@ Without touching the game's code or data:
 | A loading screen and notices in the game's look, with a picture of the hall, in your language | Hook on `ui.commandLoop`, `ui.playStateUi`. | Uses 14 functions of the game. |
 | Asks the host and travels over hidden chat lines, also with text chat off | Hook on `chat.chatLogAdd`. | Writes the text chat switch. Uses 1 function of the game. |
 | The host records reached beacons and finished halls per account | Hook on `net.serverReceive`. Takes over calls inside `world.playerSystem`. | Uses 3 functions of the game. |
-| Moves you there with the game's own teleport once the ground has loaded | Takes over calls inside `world.guardedTeleportUpdate`, `world.teleportLanding`. | Writes the teleport target. Uses 4 functions of the game. Kiln's teleport moves a player at once, this waits for the ground. |
+| Moves you there with the game's own teleport once the ground has loaded | Takes over calls inside `world.guardedTeleportUpdate`. | Writes the teleport target. Uses 4 functions of the game. Kiln's teleport moves a player at once, this waits for the ground. |
 
 Without touching the game's code or data:
 
@@ -216,7 +224,7 @@ Without touching the game's code or data:
 
 | What it does | Its code in the game | What it does to the game itself |
 |---|---|---|
-| T opens a portal home. You travel when the other side has loaded | Takes over calls inside `world.guardedTeleportUpdate`, `world.playerSystem`, `world.teleportLanding`. | Writes the teleport target. Uses 8 functions of the game. Kiln's teleport moves a player at once, this waits for the far side. |
+| T opens a portal home. You travel when the other side has loaded | Takes over calls inside `world.guardedTeleportUpdate`, `world.playerSystem`. | Writes the teleport target. Uses 8 functions of the game. Kiln's teleport moves a player at once, this waits for the far side. |
 | Portals and travel are shared between players, also with text chat off | Hook on `chat.chatLogAdd`, `world.observerList`. | Uses 1 function of the game. |
 | The area round a portal end stays loaded and alive | Hook on `net.serverReceive`, `world.despawnGather`, `world.groundQuery`, `world.sceneCellUnload`. | Writes streaming around portals. Kiln has no field for what a player's surroundings are. |
 | Water flows through a portal | Hook on `queries.waterServerUpdate`. | Uses 3 functions of the game. |
