@@ -11,6 +11,7 @@ cp -r "$kiln"/native/core/abi/. "$here/sdk/include/"
 cp "$kiln"/native/third_party/nlohmann/json.hpp "$here/sdk/include/nlohmann/"
 cp "$kiln"/managed/Kiln.Sdk/native/cmake/KilnPlugin.cmake "$here/sdk/cmake/"
 cp "$kiln"/native/cmake/clang-cl-xwin.cmake "$here/sdk/cmake/"  # the package has this file; the checkout's SDK folder only points to it
+cp "$kiln"/native/services/chat/hidden_lines.h "$here/tests/lines_hidden_lines.h"  # tests/lines_roundtrip_test.cpp proves wire identity against Kiln's own encoder
 # The calls Kiln names: find_call gives no address, so each name comes with the symbol that does.
 python3 -I - "$kiln/schema/registry/gameFunctions.json" > "$here/sdk/include/kiln_calls.g.h" <<'PY'
 import json, re, sys
