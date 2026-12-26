@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -867,16 +868,17 @@ void run_joy_scenario() {
               ji.dwPOV == 9000,
           "joy [no-capture]: real joystick values pass through untouched");
 
-    // 2. Captured: axes centred (0x8000), buttons 0, POV centred, unplugged stays unplugged
+    // 2. Captured: axes where they were at rest (the first reading), buttons 0, POV centred, unplugged stays unplugged
     set_capture(true);
+    set_joy(0, JOYERR_NOERROR, 1, 65535, 3, 65535, 5, 65535, 0x0005u, 2, 18000);  // the player moves about in Kiln's page
     ji = {};
     ji.dwSize = sizeof(ji);
     ji.dwFlags = JOY_RETURNALL;
     r = call_joy(winmm, 0, &ji, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
-    check(r == JOYERR_NOERROR && ji.dwXpos == 0x8000u && ji.dwYpos == 0x8000u && ji.dwZpos == 0x8000u &&
-              ji.dwRpos == 0x8000u && ji.dwUpos == 0x8000u && ji.dwVpos == 0x8000u && ji.dwButtons == 0 &&
-              ji.dwButtonNumber == 0 && ji.dwPOV == JOY_POVCENTERED,
-          "joy [captured]: position comes back centred with no buttons");
+    check(r == JOYERR_NOERROR && ji.dwXpos == 65000 && ji.dwYpos == 100 && ji.dwZpos == 50000 && ji.dwRpos == 12000 &&
+              ji.dwUpos == 40000 && ji.dwVpos == 20000 && ji.dwButtons == 0 && ji.dwButtonNumber == 0 &&
+              ji.dwPOV == JOY_POVCENTERED,
+          "joy [captured]: every axis comes back at rest with no buttons");
     ji = {};
     ji.dwSize = sizeof(ji);
     ji.dwFlags = JOY_RETURNALL;
@@ -899,6 +901,56 @@ void run_joy_scenario() {
     set_joy(0, JOYERR_NOERROR, 32768, 32768, 32768, 32768, 32768, 32768, 0x0004u, 1, JOY_POVCENTERED);
     call_joy(winmm, 0, &ji, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
     check(ji.dwButtons == 0x0004u && ji.dwButtonNumber == 1, "joy [tail-release]: button works again once released");
+
+    // 4. The map mod's question "is a pad in use?" (its first reading is the pad at rest, any axis more than 12000 away
+    //    counts): a pad on the table with triggers that rest at 0 is never in use, whenever Kiln's page opens and closes.
+    struct MapMod {
+        bool known = false;
+        DWORD rest[6]{};
+        bool in_use(const JOYINFOEX& j) {
+            const DWORD axes[6] = {j.dwXpos, j.dwYpos, j.dwZpos, j.dwRpos, j.dwUpos, j.dwVpos};
+            if (!known) {
+                std::memcpy(rest, axes, sizeof axes);
+                known = true;
+                return false;
+            }
+            for (int a = 0; a < 6; ++a)
+                if (std::abs(static_cast<long>(axes[a]) - static_cast<long>(rest[a])) > 12000) return true;
+            return j.dwButtons != 0 || (j.dwPOV != JOY_POVCENTERED && j.dwPOV != 0xffffu);
+        }
+    };
+    auto ask = [&](UINT id, MapMod& m) {
+        JOYINFOEX j{};
+        j.dwSize = sizeof(j);
+        j.dwFlags = JOY_RETURNALL;
+        return call_joy(winmm, id, &j, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) == JOYERR_NOERROR && m.in_use(j);
+    };
+    for (const bool page_first : {false, true}) {
+        const std::string when = page_first ? "joy [rest, first read under Kiln's page]" : "joy [rest, first read in play]";
+        const UINT id = page_first ? 3 : 2;
+        MapMod map;
+        set_capture(page_first);
+        set_joy(id, JOYERR_NOERROR, 32767, 32767, 32767, 32767, 0, 0, 0, 0, JOY_POVCENTERED);
+        check(!ask(id, map), when + ": first reading");
+        set_capture(true);
+        check(!ask(id, map), when + ": opening Kiln's page is no controller input");
+        set_joy(id, JOYERR_NOERROR, 65535, 0, 32767, 32767, 65535, 0, 3, 2, 9000);
+        check(!ask(id, map), when + ": using the pad in Kiln's page is no input for the mod");
+        set_joy(id, JOYERR_NOERROR, 32767, 32767, 32767, 32767, 0, 0, 0, 0, JOY_POVCENTERED);
+        set_capture(false);
+        check(!ask(id, map), when + ": the pad on the table is not in use after the page closed");
+        set_joy(id, JOYERR_NOERROR, 65535, 32767, 32767, 32767, 0, 0, 0, 0, JOY_POVCENTERED);
+        check(ask(id, map), when + ": a moved stick in play is");
+    }
+    // Another pad on the same number rests elsewhere.
+    MapMod other;
+    set_joy(2, JOYERR_UNPLUGGED, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    ask(2, other);
+    set_joy(2, JOYERR_NOERROR, 32767, 32767, 0, 65535, 32767, 32767, 0, 0, JOY_POVCENTERED);
+    check(!ask(2, other), "joy [replugged]: first reading");
+    set_capture(true);
+    check(!ask(2, other), "joy [replugged]: its own resting place counts");
+    set_capture(false);
 
     remove_quiet(root);
 }
@@ -964,6 +1016,24 @@ void run_three_scenario() {
     check(g_kiln_seen[0].Gamepad.wButtons == (kBtnB | kBtnY) && st.Gamepad.wButtons == kBtnY,
           "three [cap-end]: Kiln sees B | Y and game sees Y");
 
+    // The Guide button only comes through ordinal 100: a read of the plain export in between says nothing about it.
+    set_hw(0, ERROR_SUCCESS, 4, 0, 0, 0, 0, 0, 0, 0);
+    xget(0, &st);
+    set_capture(true);
+    set_hw(0, ERROR_SUCCESS, 5, kBtnGuide, 0, 0, 0, 0, 0, 0);
+    xget_ex(0, &st);
+    xget(0, &st);
+    set_capture(false);
+    xget(0, &st);
+    PadXState guide{};
+    check(modA.read_ex(0, &guide) == ERROR_SUCCESS && guide.Gamepad.wButtons == 0,
+          "three [guide]: Guide held for Kiln stays hidden from the mods");
+    set_hw(0, ERROR_SUCCESS, 6, 0, 0, 0, 0, 0, 0, 0);
+    xget_ex(0, &st);
+    set_hw(0, ERROR_SUCCESS, 7, kBtnGuide, 0, 0, 0, 0, 0, 0);
+    check(modA.read_ex(0, &guide) == ERROR_SUCCESS && guide.Gamepad.wButtons == kBtnGuide,
+          "three [guide]: pressed again it reaches them");
+
     remove_quiet(root);
 }
 
@@ -1001,6 +1071,11 @@ KilnResult KILN_CALL engine_host(KilnStr engine, KilnEngineHostInfo* out) {
     out->phase = KILN_NATIVE_PHASE_BOOT;
     return KILN_OK;
 }
+KilnUiTickFn g_ui_frame = nullptr;
+KilnResult KILN_CALL subscribe_ui_tick(KilnOwner, KilnUiTickFn fn, void*, KilnHandle* out) {
+    g_ui_frame = fn;
+    return *out = 2, KILN_OK;
+}
 const void* KILN_CALL service(KilnStr name, uint32_t) {
     const std::string_view s(name.ptr, name.len);
     if (s == KILN_UI_SERVICE) return &g_ui;
@@ -1014,6 +1089,7 @@ void run_dll_scenario() {
     remove_quiet(root);
     dll_e2e::g_game = root;
     dll_e2e::g_ui = make_fake_ui();
+    dll_e2e::g_ui.subscribe_ui_tick = &dll_e2e::subscribe_ui_tick;
     dll_e2e::g_hooks = {};
     dll_e2e::g_hooks.header.size = sizeof(KilnHooksApi);
     dll_e2e::g_hooks.header.version = KILN_HOOKS_VERSION;
@@ -1063,6 +1139,9 @@ void run_dll_scenario() {
     check(adapter != nullptr, "dll: loaded built greeneye-adapter.dll");
     auto init = adapter ? reinterpret_cast<KilnNativeInitFn>(reinterpret_cast<void*>(GetProcAddress(adapter, KILN_NATIVE_INIT_DEFAULT))) : nullptr;
     check(init && init(&ctx) == KILN_NATIVE_INIT_OK, "dll: kiln_native_init succeeded");
+    check(dll_e2e::g_ui_frame != nullptr, "dll: looks at the input once per frame of the game's UI, hot reload off");
+    const KilnUiScreen screen{};
+    if (dll_e2e::g_ui_frame) dll_e2e::g_ui_frame(&screen, nullptr);
 
     HMODULE mA = GetModuleHandleW((root / L"greeneye\\mod-a\\mod-a.dll").c_str());
     HMODULE mB = GetModuleHandleW((root / L"greeneye\\mod-b\\mod-b.dll").c_str());
@@ -1109,8 +1188,8 @@ void run_dll_scenario() {
     ji.dwSize = sizeof(ji);
     ji.dwFlags = JOY_RETURNALL;
     MMRESULT jr = call_joy(winmm, 0, &ji, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
-    check(jr == JOYERR_NOERROR && ji.dwXpos == 0x8000u && ji.dwYpos == 0x8000u && ji.dwButtons == 0 && ji.dwPOV == JOY_POVCENTERED,
-          "dll [joy]: real greeneye-adapter.dll wraps GetProcAddress(\"joyGetPosEx\") and centres it while captured");
+    check(jr == JOYERR_NOERROR && ji.dwXpos == 65000 && ji.dwYpos == 100 && ji.dwButtons == 0 && ji.dwPOV == JOY_POVCENTERED,
+          "dll [joy]: real greeneye-adapter.dll wraps GetProcAddress(\"joyGetPosEx\"): at rest, no buttons while captured");
 
     remove_quiet(root);
 }

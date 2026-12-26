@@ -8,7 +8,7 @@
 // - Buttons and triggers held during capture are tracked per pad (0..3) and stay hidden from both the mod's own reads
 //   and its detour's view until released, while AdapterDetour<I> restores those tail bits before returning up to Kiln
 //   so Kiln's own CaptureTail decides what reaches the game.
-// - winmm!joyGetPosEx (resolved via GetProcAddress by the map mod for non-XInput pads) returns centred axes with no
+// - winmm!joyGetPosEx (resolved via GetProcAddress by the map mod for non-XInput pads) returns every axis at rest and no
 //   buttons while captured, and hides held buttons after capture ends until released.
 #include "pad.h"
 
@@ -50,6 +50,7 @@ using JoyGetPosExFn = MMRESULT(WINAPI*)(UINT, JOYINFOEX*);
 constexpr uint8_t kTriggerThreshold = 30;  // XINPUT_GAMEPAD_TRIGGER_THRESHOLD
 constexpr uint32_t kBitLT = 1u << 16;
 constexpr uint32_t kBitRT = 1u << 17;
+constexpr uint32_t kGuide = 0x0400;  // the Guide button: only ordinal 100 tells of it
 constexpr size_t kMaxFrames = 64;
 constexpr const wchar_t* kXinputDlls[] = {
     L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll", L"xinputuap.dll",
@@ -59,6 +60,7 @@ struct PadSlot {
     std::atomic<bool> used{false};
     std::atomic<XInputGetStateFn> mod_detour{nullptr};
     std::atomic<XInputGetStateFn> real_next{nullptr};
+    std::atomic<uint32_t> blind{0};  // buttons this export never tells of: its reads say nothing about them
 };
 
 std::array<PadSlot, kPadSlots> g_slots;
@@ -86,15 +88,16 @@ uint32_t held_of(const XInputGamepad& g) {
            (g.bRightTrigger >= kTriggerThreshold ? kBitRT : 0u);
 }
 
-uint32_t update_tail(DWORD user, bool cap, uint32_t held_now) {
+uint32_t update_tail(DWORD user, bool cap, uint32_t held_now, uint32_t blind) {
     if (user >= 4) return 0;
     if (cap) {
-        g_tail[user].store(held_now, std::memory_order_relaxed);
+        const uint32_t kept = blind ? g_tail[user].load(std::memory_order_relaxed) & blind : 0;
+        g_tail[user].store(held_now | kept, std::memory_order_relaxed);
         return held_now;
     }
     const uint32_t cur = g_tail[user].load(std::memory_order_relaxed);
     if (!cur) return 0;
-    return g_tail[user].fetch_and(held_now, std::memory_order_relaxed) & held_now;
+    return g_tail[user].fetch_and(held_now | blind, std::memory_order_relaxed) & held_now;
 }
 
 void clear_tail(DWORD user) {
@@ -111,12 +114,13 @@ void hide_tail(uint32_t mask, XInputGamepad& g) {
 DWORD detour_call(size_t index, DWORD user, XInputState* st) {
     const XInputGetStateFn next = g_slots[index].real_next.load(std::memory_order_acquire);
     const XInputGetStateFn fn = g_slots[index].mod_detour.load(std::memory_order_acquire);
+    const uint32_t blind = g_slots[index].blind.load(std::memory_order_relaxed);
     const bool cap = captured();
     if (cap || !fn) {
         if (!next) return ERROR_DEVICE_NOT_CONNECTED;
         const DWORD r = next(user, st);
         if (r == ERROR_SUCCESS && st) {
-            if (cap) update_tail(user, true, held_of(st->Gamepad));
+            if (cap) update_tail(user, true, held_of(st->Gamepad), blind);
         } else {
             clear_tail(user);
         }
@@ -157,12 +161,13 @@ DWORD original_call(size_t index, DWORD user, XInputState* st) {
         return r;
     }
     const bool cap = captured();
+    const uint32_t blind = g_slots[index].blind.load(std::memory_order_relaxed);
     DetourFrame* frame = (t_depth > 0 && t_frames[t_depth - 1].slot == index &&
                           t_frames[t_depth - 1].user == user && t_frames[t_depth - 1].st == st)
                              ? &t_frames[t_depth - 1]
                              : nullptr;
     if (cap) {
-        update_tail(user, true, held_of(st->Gamepad));
+        update_tail(user, true, held_of(st->Gamepad), blind);
         if (frame) {
             frame->saved_all = true;
             frame->tail_hidden = 0;
@@ -170,7 +175,7 @@ DWORD original_call(size_t index, DWORD user, XInputState* st) {
         }
         std::memset(&st->Gamepad, 0, sizeof(st->Gamepad));
     } else {
-        const uint32_t mask = update_tail(user, false, held_of(st->Gamepad));
+        const uint32_t mask = update_tail(user, false, held_of(st->Gamepad), blind);
         if (mask) {
             if (frame) {
                 frame->saved_all = false;
@@ -218,25 +223,24 @@ bool is_xinput_dll_name(const wchar_t* name) {
     return false;
 }
 
-bool matches_module_xinput(HMODULE mod, const void* target) {
-    if (!mod) return false;
-    const auto fn = reinterpret_cast<const void*>(GetProcAddress(mod, "XInputGetState"));
-    if (fn == target) return true;
-    const auto fn_ex = reinterpret_cast<const void*>(GetProcAddress(mod, MAKEINTRESOURCEA(100)));
-    return fn_ex == target;
+enum class Export { None, GetState, GetStateEx };  // GetStateEx: ordinal 100
+
+Export export_of(HMODULE mod, const void* target) {
+    if (!mod) return Export::None;
+    if (reinterpret_cast<const void*>(GetProcAddress(mod, MAKEINTRESOURCEA(100))) == target) return Export::GetStateEx;
+    if (reinterpret_cast<const void*>(GetProcAddress(mod, "XInputGetState")) == target) return Export::GetState;
+    return Export::None;
 }
 
-bool is_xinput_target(const void* target) {
-    if (!target) return false;
+Export xinput_export(const void* target) {
+    if (!target) return Export::None;
     const DWORD err = GetLastError();
-    bool found = false;
+    Export found = Export::None;
     for (const wchar_t* dll : kXinputDlls) {
-        if (HMODULE m = GetModuleHandleW(dll); m && matches_module_xinput(m, target)) {
-            found = true;
-            break;
-        }
+        found = export_of(GetModuleHandleW(dll), target);
+        if (found != Export::None) break;
     }
-    if (!found) {
+    if (found == Export::None) {
         HMODULE mod = nullptr;
         if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                                static_cast<LPCWSTR>(target), &mod) &&
@@ -247,7 +251,7 @@ bool is_xinput_target(const void* target) {
                 const wchar_t* base = path;
                 for (DWORD i = 0; i < n; ++i)
                     if (path[i] == L'\\' || path[i] == L'/') base = path + i + 1;
-                if (is_xinput_dll_name(base) && matches_module_xinput(mod, target)) found = true;
+                if (is_xinput_dll_name(base)) found = export_of(mod, target);
             }
         }
     }
@@ -256,11 +260,13 @@ bool is_xinput_target(const void* target) {
 }
 
 int claim(const void* target, void** detour_out, void** orig_out) {
-    if (!available() || !is_xinput_target(target)) return -1;
+    const Export which = available() ? xinput_export(target) : Export::None;
+    if (which == Export::None) return -1;
     for (size_t i = 0; i < kPadSlots; ++i) {
         if (!g_slots[i].used.exchange(true, std::memory_order_acq_rel)) {
             g_slots[i].mod_detour.store(nullptr, std::memory_order_relaxed);
             g_slots[i].real_next.store(nullptr, std::memory_order_relaxed);
+            g_slots[i].blind.store(which == Export::GetState ? kGuide : 0, std::memory_order_relaxed);
             *detour_out = reinterpret_cast<void*>(kDetours[i]);
             *orig_out = reinterpret_cast<void*>(kOriginals[i]);
             return static_cast<int>(i);
@@ -299,25 +305,41 @@ void release(int slot) {
 std::atomic<JoyGetPosExFn> g_real_joy{nullptr};
 std::atomic<uint32_t> g_joy_tail[16]{};
 
+// Where each joystick's axes stood when it was first read since it was plugged in. Only the pad knows its resting place:
+// sticks rest in the middle, the triggers of many pads at one end. The map mod takes its own first reading as "at rest" too
+// and any axis far from it as a pad in use, so this is what "nobody touches it" looks like to a mod.
+struct JoyRest {
+    std::atomic<bool> known{false};
+    std::atomic<DWORD> axis[6]{};
+};
+JoyRest g_joy_rest[16];
+constexpr DWORD JOYINFOEX::* kJoyAxes[6] = {&JOYINFOEX::dwXpos, &JOYINFOEX::dwYpos, &JOYINFOEX::dwZpos,
+                                            &JOYINFOEX::dwRpos, &JOYINFOEX::dwUpos, &JOYINFOEX::dwVpos};
+
 MMRESULT WINAPI joy_get_pos_ex_hook(UINT uJoyID, JOYINFOEX* pji) {
     const JoyGetPosExFn real = g_real_joy.load(std::memory_order_acquire);
     if (!real) return JOYERR_UNPLUGGED;
     const MMRESULT r = real(uJoyID, pji);
     const DWORD err = GetLastError();
     if (r != JOYERR_NOERROR || !pji || pji->dwSize < sizeof(JOYINFOEX)) {
-        if (uJoyID < 16 && g_joy_tail[uJoyID].load(std::memory_order_relaxed))
-            g_joy_tail[uJoyID].store(0, std::memory_order_relaxed);
+        if (uJoyID < 16) {
+            if (g_joy_tail[uJoyID].load(std::memory_order_relaxed)) g_joy_tail[uJoyID].store(0, std::memory_order_relaxed);
+            if (r != JOYERR_NOERROR) g_joy_rest[uJoyID].known.store(false, std::memory_order_relaxed);
+        }
         SetLastError(err);
         return r;
     }
+    if (uJoyID < 16 && (pji->dwFlags & JOY_RETURNALL) == JOY_RETURNALL && !g_joy_rest[uJoyID].known.load(std::memory_order_acquire)) {
+        for (int i = 0; i < 6; ++i) g_joy_rest[uJoyID].axis[i].store(pji->*kJoyAxes[i], std::memory_order_relaxed);
+        g_joy_rest[uJoyID].known.store(true, std::memory_order_release);
+    }
     if (captured()) {
-        if (uJoyID < 16) g_joy_tail[uJoyID].store(pji->dwButtons, std::memory_order_relaxed);
-        pji->dwXpos = 0x8000u;
-        pji->dwYpos = 0x8000u;
-        pji->dwZpos = 0x8000u;
-        pji->dwRpos = 0x8000u;
-        pji->dwUpos = 0x8000u;
-        pji->dwVpos = 0x8000u;
+        if (uJoyID < 16) {
+            g_joy_tail[uJoyID].store(pji->dwButtons, std::memory_order_relaxed);
+            const bool known = g_joy_rest[uJoyID].known.load(std::memory_order_acquire);  // not if it asks for single axes
+            for (int i = 0; i < 6; ++i)
+                pji->*kJoyAxes[i] = known ? g_joy_rest[uJoyID].axis[i].load(std::memory_order_relaxed) : 0x8000u;
+        }
         pji->dwButtons = 0;
         pji->dwButtonNumber = 0;
         pji->dwPOV = JOY_POVCENTERED;
