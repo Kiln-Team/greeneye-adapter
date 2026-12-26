@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include "chat/lines.h"
 #include "compat/compat.h"
 #include "compat/game_functions_compat.h"
 #include "compat/gate_owner.h"
@@ -28,6 +29,7 @@
 #include "input/state.h"
 #include "kiln/names.h"
 #include "kiln/place.h"
+#include "kiln/uses.h"
 #include "kiln_greeneye.h"
 #include "kiln_hook.hpp"
 #include "kiln_native.h"
@@ -430,7 +432,11 @@ void start(bool hooks) {
     if (H.api->size >= offsetof(KilnApi, symbol) + sizeof(H.api->symbol)) names::table().read_calls(H.api->symbol);
     Log("Kiln lists %zu functions of this game by name, and %zu single calls", names::table().size(), names::table().calls());
     g_placer.use({g_hooks, g_gf, wrap::find(g_gf), &names::table()});
-    if (g_side == KILN_SIDE_CLIENT) input::use(static_cast<const KilnUiApi*>(H.api->service(kcompat::kstr(KILN_UI_SERVICE), 1)));
+    const auto say = [](const std::string& line) { Log("%s", line.c_str()); };
+    if (g_side == KILN_SIDE_CLIENT) {
+        input::use(static_cast<const KilnUiApi*>(H.api->service(kcompat::kstr(KILN_UI_SERVICE), 1)));
+        lines::start({H.api, g_gf, H.owner, &gate_owner_of, say});
+    }
     hot::Init(g_side == KILN_SIDE_SERVER ? kGreeneyeServer : kGreeneyeClient, with_slash(game), g_hot, kiln_code_reader(),
               KILN_HOOKS_CODE_RANGE_MAX);
     hot::SetNote(&hook_written);
@@ -440,6 +446,7 @@ void start(bool hooks) {
 
     watch_mods();
     size_t started = 0;
+    std::vector<std::string> running;
     for (auto& e : g_entries) {
         if (e.status != "candidate") {
             Log("%s %s: %s", e.name.c_str(), e.version.c_str(), e.reason.c_str());
@@ -471,12 +478,16 @@ void start(bool hooks) {
         e.status = ok ? "started" : "failed";
         if (!ok) e.reason = line;
         started += ok;
-        if (ok) declare_writes(e.id);
+        if (ok) {
+            declare_writes(e.id);
+            running.push_back(e.id);
+        }
         Log("%s %s (%s): %s", e.name.c_str(), e.version.c_str(), e.origin.c_str(), line.c_str());
     }
     hot::InstallSafePoint();
     hot::WriteHookList();
     hot::StartWatcher();
+    uses::start({H.api, g_gf, H.owner, g_side == KILN_SIDE_SERVER, &gate_owner_of, say}, running);
     if (g_hot && g_side == KILN_SIDE_CLIENT) {
         KilnHandle h = 0;
         H.api->subscribe_world_tick(H.owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);

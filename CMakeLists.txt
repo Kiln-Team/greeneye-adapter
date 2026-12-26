@@ -13,13 +13,16 @@ include("${KILN_SDK_DIR}/cmake/KilnPlugin.cmake")
 kiln_plugin(greeneye-adapter
     src/main.cpp
     src/record.cpp
+    src/chat/lines.cpp
     src/host/hot.cpp
+    src/input/pad.cpp
     src/input/state.cpp
     src/kiln/callgraph.cpp
     src/kiln/module_start.cpp
     src/kiln/names.cpp
     src/kiln/place.cpp
     src/kiln/same_code.cpp
+    src/kiln/uses.cpp
     NATIVE_JSON "${CMAKE_CURRENT_SOURCE_DIR}/native.json")
 target_include_directories(greeneye-adapter PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -55,4 +58,7 @@ if(GREENEYE_TESTS)
     include(tests/hooks.cmake)
     include(tests/record_win.cmake)
     include(tests/e2e.cmake)
+    foreach(_part uses keys pad lines rehearsal)
+        include(tests/${_part}.cmake OPTIONAL)
+    endforeach()
 endif()
