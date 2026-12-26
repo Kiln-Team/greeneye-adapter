@@ -1,0 +1,357 @@
+{
+  "adapter": [],
+  "all": {
+    "mods": {
+      "air-time": {
+        "codeChanges": 0,
+        "notFound": 1,
+        "routes": {
+          "function": 6,
+          "named call": 29
+        },
+        "status": "started"
+      },
+      "auto-loot": {
+        "codeChanges": 4,
+        "notFound": 1,
+        "routes": {
+          "function": 10,
+          "hook chain": 1,
+          "named call": 7
+        },
+        "status": "started"
+      },
+      "continue": {
+        "codeChanges": 0,
+        "notFound": 0,
+        "routes": {
+          "function": 3,
+          "named call": 3
+        },
+        "status": "started"
+      },
+      "deshrouded": {
+        "codeChanges": 1,
+        "notFound": 1,
+        "routes": {
+          "call site": 1,
+          "function": 4,
+          "hook chain": 1,
+          "named call": 7
+        },
+        "status": "started"
+      },
+      "find": {
+        "codeChanges": 0,
+        "notFound": 0,
+        "routes": {
+          "call site": 8,
+          "function": 10,
+          "hook chain": 1,
+          "named call": 17
+        },
+        "status": "started"
+      },
+      "hollow-halls-progression": {
+        "codeChanges": 0,
+        "notFound": 1,
+        "routes": {
+          "function": 6,
+          "named call": 4
+        },
+        "status": "started"
+      },
+      "map-teleport": {
+        "codeChanges": 0,
+        "notFound": 1,
+        "routes": {
+          "function": 7,
+          "named call": 15
+        },
+        "status": "started"
+      },
+      "quick-deposit": {
+        "codeChanges": 0,
+        "notFound": 1,
+        "routes": {
+          "call site": 6,
+          "function": 12,
+          "named call": 9
+        },
+        "status": "started"
+      },
+      "radiance": {
+        "codeChanges": 0,
+        "notFound": 1,
+        "routes": {
+          "call site": 1,
+          "function": 2,
+          "named call": 3
+        },
+        "status": "started"
+      },
+      "town-portal": {
+        "codeChanges": 0,
+        "notFound": 1,
+        "routes": {
+          "function": 32,
+          "hook chain": 1,
+          "named call": 10
+        },
+        "status": "started"
+      },
+      "unlock-map-markers": {
+        "codeChanges": 7,
+        "notFound": 2,
+        "routes": {
+          "call site": 1,
+          "function": 26,
+          "hook chain": 3,
+          "named call": 20,
+          "own jump": 1
+        },
+        "status": "started"
+      }
+    }
+  },
+  "format": 1,
+  "hotReload": {
+    "adapter": [],
+    "mods": {
+      "air-time": {
+        "codeChanges": 0,
+        "notFound": 1,
+        "routes": {
+          "function": 6,
+          "named call": 29
+        },
+        "status": "started"
+      },
+      "auto-loot": {
+        "codeChanges": 4,
+        "notFound": 1,
+        "routes": {
+          "function": 7,
+          "named call": 5
+        },
+        "status": "started"
+      },
+      "continue": {
+        "codeChanges": 0,
+        "notFound": 0,
+        "routes": {
+          "function": 3,
+          "named call": 3
+        },
+        "status": "started"
+      },
+      "deshrouded": {
+        "codeChanges": 1,
+        "notFound": 1,
+        "routes": {
+          "call site": 1,
+          "function": 4,
+          "hook chain": 1,
+          "named call": 7
+        },
+        "status": "started"
+      },
+      "find": {
+        "codeChanges": 0,
+        "notFound": 0,
+        "routes": {
+          "call site": 8,
+          "function": 10,
+          "hook chain": 1,
+          "named call": 17
+        },
+        "status": "started"
+      },
+      "hollow-halls-progression": {
+        "codeChanges": 0,
+        "notFound": 1,
+        "routes": {
+          "function": 6,
+          "named call": 4
+        },
+        "status": "started"
+      },
+      "map-teleport": {
+        "codeChanges": 0,
+        "notFound": 1,
+        "routes": {
+          "function": 7,
+          "named call": 15
+        },
+        "status": "started"
+      },
+      "quick-deposit": {
+        "codeChanges": 0,
+        "notFound": 1,
+        "routes": {
+          "call site": 6,
+          "function": 12,
+          "named call": 9
+        },
+        "status": "started"
+      },
+      "radiance": {
+        "codeChanges": 0,
+        "notFound": 1,
+        "routes": {
+          "call site": 1,
+          "function": 2,
+          "named call": 3
+        },
+        "status": "started"
+      },
+      "town-portal": {
+        "codeChanges": 0,
+        "notFound": 1,
+        "routes": {
+          "function": 32,
+          "hook chain": 1,
+          "named call": 10
+        },
+        "status": "started"
+      },
+      "unlock-map-markers": {
+        "codeChanges": 7,
+        "notFound": 2,
+        "routes": {
+          "call site": 1,
+          "function": 26,
+          "hook chain": 3,
+          "named call": 20,
+          "own jump": 1
+        },
+        "status": "started"
+      }
+    },
+    "reloaded": [
+      "air-time",
+      "auto-loot",
+      "continue",
+      "deshrouded",
+      "find",
+      "hollow-halls-progression",
+      "map-teleport",
+      "quick-deposit",
+      "radiance",
+      "town-portal",
+      "unlock-map-markers"
+    ]
+  },
+  "solo": {
+    "air-time": {
+      "codeChanges": 0,
+      "notFound": 1,
+      "routes": {
+        "function": 6,
+        "named call": 29
+      },
+      "status": "started"
+    },
+    "auto-loot": {
+      "codeChanges": 4,
+      "notFound": 1,
+      "routes": {
+        "function": 10,
+        "hook chain": 1,
+        "named call": 7
+      },
+      "status": "started"
+    },
+    "continue": {
+      "codeChanges": 0,
+      "notFound": 0,
+      "routes": {
+        "function": 3,
+        "named call": 3
+      },
+      "status": "started"
+    },
+    "deshrouded": {
+      "codeChanges": 1,
+      "notFound": 1,
+      "routes": {
+        "call site": 1,
+        "function": 4,
+        "hook chain": 1,
+        "named call": 7
+      },
+      "status": "started"
+    },
+    "find": {
+      "codeChanges": 0,
+      "notFound": 0,
+      "routes": {
+        "call site": 8,
+        "function": 10,
+        "hook chain": 1,
+        "named call": 17
+      },
+      "status": "started"
+    },
+    "hollow-halls-progression": {
+      "codeChanges": 0,
+      "notFound": 1,
+      "routes": {
+        "function": 6,
+        "named call": 4
+      },
+      "status": "started"
+    },
+    "map-teleport": {
+      "codeChanges": 0,
+      "notFound": 1,
+      "routes": {
+        "function": 7,
+        "named call": 15
+      },
+      "status": "started"
+    },
+    "quick-deposit": {
+      "codeChanges": 0,
+      "notFound": 1,
+      "routes": {
+        "call site": 6,
+        "function": 12,
+        "named call": 9
+      },
+      "status": "started"
+    },
+    "radiance": {
+      "codeChanges": 0,
+      "notFound": 1,
+      "routes": {
+        "call site": 1,
+        "function": 2,
+        "named call": 3
+      },
+      "status": "started"
+    },
+    "town-portal": {
+      "codeChanges": 0,
+      "notFound": 1,
+      "routes": {
+        "function": 32,
+        "hook chain": 1,
+        "named call": 10
+      },
+      "status": "started"
+    },
+    "unlock-map-markers": {
+      "codeChanges": 7,
+      "notFound": 2,
+      "routes": {
+        "call site": 1,
+        "function": 26,
+        "hook chain": 3,
+        "named call": 20,
+        "own jump": 1
+      },
+      "status": "started"
+    }
+  }
+}
