@@ -143,7 +143,15 @@ json place_row(const record::Place& p, const Env& env) {
     const uintptr_t function = p.function ? p.function : (p.call || p.route == Route::Patch ? 0 : p.at);
     const std::string name = function && env.name ? env.name(function) : std::string();
     json row = {{"route", record::word(p.route)}, {"offset", offset(p.at, env)}};
-    if (p.call) {
+    const bool whole = p.call && function && (p.route == Route::Wrap || p.route == Route::Link);
+    if (whole) {
+        // Keep offset as the requested site for format 1 readers. The bytes and "before"
+        // describe the function Kiln actually hooked.
+        row["call"] = true;
+        row["hookOffset"] = offset(function, env);
+        row["where"] = "hook on " + (name.empty() ? offset(function, env) : name) +
+                       ", call left intact at " + offset(p.at, env);
+    } else if (p.call) {
         const uintptr_t start = env.start ? env.start(p.at) : 0;
         const std::string caller = start && env.name ? env.name(start) : std::string();
         row["call"] = true;
@@ -157,7 +165,14 @@ json place_row(const record::Place& p, const Env& env) {
     if (!p.module.empty()) row["module"] = p.module;
     if (!p.why.empty()) row["why"] = p.why;
     row["generation"] = p.generation;
-    before(row, p, env);
+    if (whole) {
+        record::Place hook = p;
+        hook.at = function;
+        hook.call = false;
+        before(row, hook, env);
+    } else {
+        before(row, p, env);
+    }
     return row;
 }
 
@@ -214,12 +229,13 @@ json mod_row(const Header& header, const Mod& mod, const record::Snapshot& recor
     if (!mod.reason.empty()) out["reason"] = mod.reason;
     if (mod.generation) out["generation"] = mod.generation;
 
-    json places = json::array(), changes = json::array(), missing = json::array(), notes = json::array();
+    json places = json::array(), passing = json::array(), changes = json::array(), missing = json::array(), notes = json::array();
     for (const record::Place& p : record.places) {
         if (p.mod != mod.id) continue;
         // What a generation before the running one hooked and it did not take again passes through since the reload.
         if (p.route == Route::Patch) changes.push_back(change_row(p, env));
         else if (p.generation >= mod.generation) places.push_back(place_row(p, env));
+        else if (p.route != Route::Refused) passing.push_back(place_row(p, env));
     }
     size_t found = 0;
     for (const record::Lookup& l : record.lookups) {
@@ -235,6 +251,7 @@ json mod_row(const Header& header, const Mod& mod, const record::Snapshot& recor
     for (const record::Note& n : record.notes)
         if (n.mod == mod.id) notes.push_back(n.text);
     out["places"] = std::move(places);
+    if (!passing.empty()) out["passThrough"] = std::move(passing);
     out["codeChanges"] = std::move(changes);
     out["found"] = found;
     out["notFound"] = std::move(missing);
@@ -368,7 +385,7 @@ std::string line(const json& mod) {
         ++all;
         if (!p.contains("function")) continue;
         ++named;
-        if (p.value("call", false)) ++calls;
+        if (p.value("call", false) && !p.contains("hookOffset")) ++calls;
         else if (route == "function") ++functions;
         else if (route == "own jump") ++jumps;
         else ++hooks;

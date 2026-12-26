@@ -292,7 +292,10 @@ void start_report() {
     source.reloads = g_hot;
     source.mods = &report_mods;
     // kiln-greeneye writes its file again when Kiln unloads it. Nothing unloads a native mod, so each reload does it.
-    source.reloaded = &write_status;
+    source.reloaded = [] {
+        write_status();
+        hot::WriteHookList();
+    };
     source.log = [](const std::string& line) { Log("%s", line.c_str()); };
     report::start(source);
 }

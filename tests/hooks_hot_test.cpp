@@ -1235,7 +1235,7 @@ void hook_list() {
     }
     check(list.find(rva(site_call(21)) + "  call  5 bytes  r  (pass-through)") != std::string::npos,
           "hooks.txt labels a dropped redirect that still passes through");
-    check(list.starts_with("# Every place in the game's code patched for a Greeneye mod at game start (Greeneye Adapter)"),
+    check(list.starts_with("# Every place in the game's code patched for a Greeneye mod (Greeneye Adapter)"),
           "the file says what it is", list.substr(0, 120));
     check(line(55).ends_with("hook 16 bytes  list-joins"), "a hook in Kiln's chain has no note about Kiln's hook", line(55));
     check(line(56).find("list-behind  << patched before us (goes into ") != std::string::npos, "another module's jump is named",

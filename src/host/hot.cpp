@@ -156,6 +156,7 @@ struct Slot {
     void* pending = nullptr;
     Generation* boundBy = nullptr; // the generation that last bound it (one mod may hook a place twice)
     // The patch: write[0, writeLength) goes to writeAt. None for a second hook of a staged place.
+    bool passing = false;          // the last successful swap left this slot pointing past the mod
     bool staged = false;           // prepared by a reload generation, not written yet
     uint8_t* writeAt = nullptr;
     uint8_t write[32] = {};
@@ -815,7 +816,16 @@ bool WholeCall(Slot& s, bool* refused)
     if (const char* why = kgreeneye::callgraph::only_call(*refs, reinterpret_cast<uintptr_t>(s.target))) return s.why = why, false;
     place::Spot spot{callee};
     spot.call = true;
-    return ChainHook(s, spot, refused);
+    // The record of what was there before belongs to the function, not its untouched
+    // caller. Keep the call bytes if Kiln declines and the site needs its own patch.
+    uint8_t before[16]{};
+    const bool read = Copy(before, s.reached, sizeof before);
+    const bool managed = g_chain->kilns && g_chain->kilns(callee, sizeof before);
+    if (!ChainHook(s, spot, refused)) return false;
+    s.behindKiln = managed;
+    s.length = read ? sizeof before : 0;
+    memcpy(s.saved, before, sizeof before);
+    return true;
 }
 
 // The function the game's call at `call` calls, from the file's code, else from the live bytes.
@@ -1522,6 +1532,7 @@ void Swap(Generation* g)
                 kgreeneye::input::g_pad_hook.activate(s->padSlot, s->padPending);
             // kiln-game-value: not a game value: the destination cell of Greeneye's own thunk (see the top of this file)
             InterlockedExchangePointer(Destination(*s), s->pending);
+            s->passing = s->boundBy != g;
         }
     if (previous && previous != g)
         g_retiring.push(previous, true);
@@ -1894,7 +1905,14 @@ std::string ModuleBehind(const void* p)
     return "";
 }
 
-// Where the call or jump that was at s.target led, or null. A hook of Greeneye's own kept it (s.base): a "jmp [rip+x]"
+bool OnFunction(const Slot& s)
+{
+    return s.call && s.chained && s.link.route != record::Route::Call;
+}
+
+const uint8_t* HookAt(const Slot& s) { return OnFunction(s) ? s.reached : s.target; }
+
+// Where the call or jump that was at HookAt(s) led, or null. A hook of Greeneye's own kept it (s.base): a "jmp [rip+x]"
 // found there now jumps through a pointer that leads to our thunk. A link in Kiln's chain has Kiln's way on in s.base
 // instead, so the saved bytes say it (a relative jump counts from the target, not from the copy).
 const void* LedTo(const Slot& s)
@@ -1909,10 +1927,10 @@ const void* LedTo(const Slot& s)
         return p;
     case jumppatch::Rel32:
         memcpy(&d, s.saved + 1, 4);
-        return s.target + 5 + d;
+        return HookAt(s) + 5 + d;
     case jumppatch::RipIndirect:
         memcpy(&d, s.saved + 2, 4);
-        return Copy(&p, s.target + 6 + d, sizeof(p)) ? p : nullptr;
+        return Copy(&p, HookAt(s) + 6 + d, sizeof(p)) ? p : nullptr;
     default:
         return nullptr;
     }
@@ -1921,18 +1939,18 @@ const void* LedTo(const Slot& s)
 // What the line of s says about the bytes that were there when its hook was made; counted in `foreign`.
 std::string Before(const Slot& s, std::map<std::string, unsigned>& foreign)
 {
-    const auto at = reinterpret_cast<uintptr_t>(s.target);
+    const auto at = reinterpret_cast<uintptr_t>(HookAt(s));
     if (!InExe(at))
         return "";  // another DLL's code: there is no file view of it to compare with
     uint8_t own[32] = {};
-    if (!OriginalCode(at, own, s.length))
+    if (!s.length || !OriginalCode(at, own, s.length))
         return "  (could not compare with the exe on disk)";
     if (!memcmp(s.saved, own, s.length) || (s.behindKiln && s.chained))
         return "";
     const std::string mod = s.owner ? s.owner->info.name : "?";
     if (s.behindKiln)
         return ++foreign[mod + " behind Kiln"], "  << patched before us (Kiln's hook: the mod's jump goes in front of it)";
-    const bool jump = s.call || jumppatch::KindOf(s.saved) != jumppatch::None;
+    const bool jump = (s.call && !OnFunction(s)) || jumppatch::KindOf(s.saved) != jumppatch::None;
     const std::string who = jump ? ModuleBehind(LedTo(s)) : "";
     ++foreign[mod + (who.empty() ? "" : " behind " + who)];
     if (!jump)
@@ -1947,6 +1965,17 @@ void WriteHookList()
 {
     if (!g_initialized)
         return;
+    // Slots remain resident. Snapshot their committed state under the same lock as
+    // Describe, then release it before any file I/O or module lookup.
+    std::vector<std::pair<const Slot*, bool>> installed;
+    {
+        struct ReadLock {
+            ReadLock() { AcquireSRWLockShared(&g_pollLock); }
+            ~ReadLock() { ReleaseSRWLockShared(&g_pollLock); }
+        } lock;
+        for (const auto& s : g_slots)
+            if (!s->staged) installed.emplace_back(s.get(), s->passing);
+    }
     const std::wstring dir = g_gameDir + L"greeneye";
     CreateDirectoryW(dir.c_str(), nullptr);  // there already for folder mods and the launcher's copies
     FILE* out = _wfsopen((dir + L"\\hooks.txt").c_str(), L"w", _SH_DENYWR);
@@ -1954,39 +1983,41 @@ void WriteHookList()
         Log("hooks.txt: could not write it in greeneye\\");
         return;
     }
-    fputs("# Every place in the game's code patched for a Greeneye mod at game start (Greeneye Adapter), and the mod that owns it.\n"
+    fputs("# Every place in the game's code patched for a Greeneye mod (Greeneye Adapter), and the mod that owns it.\n"
           "# \"before us\": the bytes there were not the game's own when the hook was made, so another mod, a tool or Kiln\n"
           "# patched that place first (the hook goes behind the jump it finds). A hook that is one of Kiln's joins Kiln's\n"
-          "# chain there, which is no patch before it. Hook sites a hot reload added later are not listed.\n",
+          "# chain there, which is no patch before it. A pass-through still leads to the next hook or the game after a reload.\n",
           out);
     PrepareCode();
     const auto base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
-    AcquireSRWLockShared(&g_slotsLock);
     std::vector<const uint8_t*> seen;
     unsigned places = 0;
     std::map<std::string, unsigned> foreign; // "Quick Deposit behind creative.dll" -> places
-    for (const auto& sp : g_slots) {
+    for (const auto& [sp, passing] : installed) {
         const Slot& s = *sp;
-        if (s.staged)
-            continue;
-        const bool first = std::find(seen.begin(), seen.end(), s.target) == seen.end();
+        const auto* at = HookAt(s);
+        const bool first = std::find(seen.begin(), seen.end(), at) == seen.end();
         const std::string owner = s.owner ? s.owner->info.name : "?";
         uint8_t* dll = nullptr;
         size_t size = 0;
         std::string name = "exe";
-        if (!InExe(reinterpret_cast<uintptr_t>(s.target)) && !ModuleOf(s.target, dll, size, name))
+        if (!InExe(reinterpret_cast<uintptr_t>(at)) && !ModuleOf(at, dll, size, name))
             name = "exe", dll = nullptr;
-        fprintf(out, "%s+0x%06llx", name.c_str(), static_cast<unsigned long long>(s.target - (dll ? dll : base)));
-        fprintf(out, "  %-4s %2zu bytes  %s", s.call ? "call" : "hook", s.length, owner.c_str());
+        fprintf(out, "%s+0x%06llx", name.c_str(), static_cast<unsigned long long>(at - (dll ? dll : base)));
+        if (OnFunction(s))
+            fprintf(out, "  hook  %s  (call left intact at exe+0x%06llx)", owner.c_str(),
+                    static_cast<unsigned long long>(s.target - base));
+        else
+            fprintf(out, "  %-4s %2zu bytes  %s", s.call ? "call" : "hook", s.length, owner.c_str());
+        if (passing) fputs("  (pass-through)", out);
         if (!first) {
             fputs("  (also hooked by a mod listed above)\n", out);
             continue;
         }
-        seen.push_back(s.target);
+        seen.push_back(at);
         ++places;
         fprintf(out, "%s\n", Before(s, foreign).c_str());
     }
-    ReleaseSRWLockShared(&g_slotsLock);
     fclose(out);
     std::string summary;
     unsigned before = 0;
