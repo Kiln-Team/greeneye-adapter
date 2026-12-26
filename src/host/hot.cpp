@@ -420,7 +420,6 @@ void GroupCall(Slot& s)
     }
     s.firstCall = first;
     s.choice = g_choiceCount++;
-    g_choices[s.choice] = s.reached; // safe even if a staged Kiln entry is reached during placement
 }
 
 // The two snippets use only rax. Access static TLS exactly as clang-cl does on Windows x64:
@@ -428,6 +427,9 @@ void GroupCall(Slot& s)
 // from the linked variable, so this works in the DLL as well as in the test executable.
 void CallThunk(uint8_t* t, const Slot& s)
 {
+    // Wait until the thunk is needed. An earlier copy of the callee in the host image
+    // counts as a stored pointer in WholeCall's search when the host is the executable.
+    g_choices[s.choice] = s.reached; // safe even if a staged Kiln entry is reached during placement
     const size_t first = s.firstCall->choice;
     const auto* blocks = reinterpret_cast<const uintptr_t*>(__readgsqword(0x58));
     const uint32_t module = _tls_index * sizeof(void*);
