@@ -9,6 +9,8 @@ A feature: F(what, rows, fields, writes, own, also, field_rows).
   own     why something stays the mod's own, where the rows' kinds don't say it
   also    new functions the lists say the mod uses and no row gives an address for (names or patterns)
   field_rows  of `rows`, the state writes that write the registry fields of `fields`
+  calls, hooks  source calls and hooks not covered by the audit rows
+  side    a narrower side where only one build installs the feature
   quiet   starting up, settings, developers' tools: in the JSON, not on the page (it may touch nothing of the game)
 A feature with a row that writes the game's data names what it writes. FNS gives Kiln ids for rows whose audit entry has no address (matched by name instead, and checked against Kiln's list).
 `n/**` rows of the shared files are folded into every mod that contains the file (SHARED).
@@ -16,9 +18,11 @@ A feature with a row that writes the game's data names what it writes. FNS gives
 
 
 class F:
-    def __init__(self, what, rows, fields=(), writes=(), own="", also=(), field_rows="", quiet=False):
+    def __init__(self, what, rows, fields=(), writes=(), own="", also=(), field_rows="", quiet=False,
+                 calls=(), hooks=(), side=None):
         self.what, self.rows, self.fields, self.writes, self.own = what, rows, list(fields), list(writes), own
         self.quiet = quiet
+        self.calls, self.hooks, self.side = calls, hooks, side
         self.also, self.field_rows = list(also), field_rows
 
 
@@ -49,8 +53,11 @@ KINDS = {
 INSIDE = ["embervale-teleport/032", "embervale-teleport/033", "embervale-teleport/052", "embervale-teleport/054",
           "embervale-teleport/056", "embervale-teleport/058", "embervale-teleport/060", "hollow-halls-progression/016",
           "hollow-halls-progression/017", "town-portals/003", "town-portals/004"]
-# Functions in portion*.json whose Kiln entry includes "call" mode, but this mod only hooks them (verified in ref/).
+# Functions in portion*.json whose Kiln entry includes "call" mode, but this mod only hooks or looks them up.
 HOOK_ONLY_ALSO = {
+    ("town-portals", "render.viewUpdate"),   # portal_native_signatures.h:14, pattern only
+    ("town-portals", "render.importImage"),  # portal_scene_probe.cpp:5988, assigned only
+    ("autoloot", "world.entityRecord"),      # layout_core.h:286-291 reads offsets. ecs.cpp:64 does its own lookup.
     ("town-portals", "render.brickTreeCreate"),   # ref/town-portals-enshrouded/src/portal_scene_probe.cpp:6146
     ("town-portals", "render.memoryAllocate"),    # ref/town-portals-enshrouded/src/portal_scene_probe.cpp:914
     ("worst-map", "render.sceneTick"),            # ref/worst-map-mod-enshrouded/src/hd_pool.inl:350
@@ -58,6 +65,7 @@ HOOK_ONLY_ALSO = {
 }
 
 
+CAMERA = [(f"localCamera.position.{axis}", "writes in place") for axis in "xyz"]
 VELOCITY = [(f"playerState.velocity.{axis}", "writes in place") for axis in "xyz"]
 
 
@@ -74,27 +82,32 @@ MODS = [
         F("Settings, keys and an on/off switch in the mod's file and in Kiln", "5-9,11,52", quiet=True),
         F("A shockwave knocks enemies back when you land like a hero", "10",
           own="the mod's companion plays the effect and the explosion through Kiln's own service"),
-        F("Jump again in the air, call an updraft twice and skip the roll after a braced landing", "12-17"),
+        F("Jump again in the air, call an updraft twice and skip the roll after a braced landing", "12-17",
+          calls=["gameplay.programTime"]),  # gesture.h:36, main.cpp:427
         F("Stamina and mana never run out while gliding or air jumping", "18",
           fields=[("playerState.attributes.stamina", "writes in place"), ("playerState.attributes.mana", "writes in place")],
-          writes=["stamina", "mana"], field_rows="18"),
+          writes=["stamina", "mana"], field_rows="18", calls=["items.attrFind"]),  # main.cpp:133
         F("The next flight starts with all your air jumps and updrafts again", "19",
           fields=[("playerState.airJumpsUsed", "writes in place"), ("playerState.updraftUsed", "writes in place")],
           writes=["jump state"], field_rows="19"),
         F("A longer countdown above the world border", "20-21", fields=[("playerState.outsideCountdown", "writes in place")],
-          writes=["the countdown"], also=["world.playerSystem"]),
+          writes=["the countdown"], also=["world.playerSystem"], side="client"),  # main.cpp:328, 977-990
         F("Dive, steer tighter, glide slower, boost, loop and hover, with the speed reaching your character", "22-28",
           fields=VELOCITY, writes=["velocity"], field_rows="26",
           also=["players.gravity", "players.motion", "players.writeMotion", "players.writeAttributes", "players.buttonHeld",
                 "creatureFlight.writeVelocity", "combat.addToAttribute"]),
-        F("No fall damage", "29", also=["players.fallDamage"]),
-        F("The camera, the glider wing, your body and your gear move along with the tricks", "30-33"),
-        F("Knows where you are and when you land", "34", fields=[("localPlayer.entity", "reads")]),
+        F("No fall damage", "29", fields=[("playerState.pendingFallDamage", "writes in place")],
+          writes=["pending fall damage"], also=["players.fallDamage"]),  # main.cpp:866-875,972-973
+        F("The camera, the glider wing, your body and your gear move along with the tricks", "30-33",
+          fields=CAMERA, writes=["camera position"], side="client"),  # camera.h:103-104
+        F("Knows where you are and when you land", "34", fields=[("localPlayer.entity", "reads")],
+          calls=["world.currentEntityId"]),  # hero.h:137
         F("Fast travel while gliding, hanging still in the air while the spell plays", "35-37", fields=VELOCITY,
           writes=["velocity"], field_rows="37"),
         F("Aim a dive at the ground, a building or an object and let it fly you there", "38-41", writes=["steering"],
           own="Kiln has no field for the player's steering input"),
-        F("Mining cursor and spray effects from the game, and the glide hotbar hidden", "42-44", also=["vfx.*"]),
+        F("Mining cursor and spray effects from the game, and the glide hotbar hidden", "42-44", also=["vfx.*"],
+          calls=["vfx.fxStop"]),  # spray.h:29, mining.h:48
         F("A settings panel in the game's look, with key hints, previews and the controller", "45-51",
           fields=[("localUi.detailsOpen", "reads")], also=["ui.*"]),
         F("Your hero shouts and the air roars", "53"),
@@ -137,7 +150,7 @@ MODS = [
         F("The map stays still while you hold", "8-9", writes=["the map's hold"], own="Kiln has no field for the map's hold"),
         F("A hold ring, countdown and arrival notices in the game's look, with a portrait, in your language", "12-24"),
         F("Asks the host to teleport you on someone else's server, also with text chat off", "25-28",
-          writes=["the text chat switch"], own="Kiln cannot send a hidden chat line for a mod"),
+          writes=["the text chat switch"]),
         F("Works with the map mod's pins, levels and live view", "29-30"),
         F("The game's own teleport cast, also where the game forbids travel, in the air and under water", "31-32,34-35",
           writes=["the teleport cast"], own="Kiln has no call that starts a player's teleport"),
@@ -160,13 +173,14 @@ MODS = [
           fields=[("inventoryState.slots", "writes in place")], writes=["item counts"], field_rows="25",
           own="the marked amounts are hidden from the game's own deposit for that one step", also=["items.*", "world.*"]),
         F("Works on other people's servers over hidden chat lines, also with text chat off", "8-9,22,26,31",
-          writes=["the text chat switch"], own="Kiln cannot send a hidden chat line for a mod"),
+          writes=["the text chat switch"]),
         F("Knows which player you are, your base and its chests and item names", "10-11,14,20",
           fields=[("localPlayer.entity", "reads")]),
         F("Lock items with a key so they are never deposited, with a teal frame on them", "18-19,39,45", also=["ui.*"]),
         F("Kept items are saved per character", "21"),
         F("A deposit report in your chat", "23"),
-        F("Chests that got items glow green, even through walls", "32-36"),
+        F("Chests that got items glow green, even through walls", "32-36",
+          calls=["render.outlineInstance", "ui.childFrame", "ui.frameEnd"]),  # glow.cpp:164,269, silhouette.cpp:109-114,415
         F("Key hints in the game's hint bar", "37-38"),
         F("Settings, keys and an on/off switch in the mod's file and in Kiln", "40-44", quiet=True),
         F("A voice line when you lock an item, and hot reload keeps what was learned", "46-47"),
@@ -178,11 +192,15 @@ MODS = [
         F("Finds the places and fields in the game it needs", "1-3", quiet=True),
         F("Knows the game's items, their pictures and the recipes you have", "6,21,36-38"),
         F("Shift+F opens a search box with suggestions, in your language", "4,7,15-18,44-46",
+          # ui.cpp:823-828,973-990,1021-1024
+          calls=["skills.uiLayerBegin", "skills.uiLayerEnd", "ui.uiScopeOpen", "ui.childFrame", "ui.frameEnd",
+                 "ui.nativeTextLine", "ui.nativeTextDraw"],
           also=["ui.editTextSet", "ui.closeKeyboard", "ui.frameSetSize", "ui.nineSlice"]),
         F("Typing and the mouse go to the search box, not the game", "19-20,39-40,42",
           writes=["typing state", "mouse speed"], own="Kiln has no field for the text box's state or the mouse speed"),
-        F("Also searches from the Skills page", "10-14"),
-        F("Found chests glow, show through walls and on a compass strip", "5,25,27-32", also=["render.*", "ui.projectToScreen"]),
+        F("Also searches from the Skills page", "10-14", calls=["ui.subLayerPush", "ui.subLayerPop"]),  # skills.cpp:620-621
+        F("Found chests glow, show through walls and on a compass strip", "5,25,27-32", also=["render.*", "ui.projectToScreen"],
+          calls=["render.outlineInstance"]),  # nativehighlight.cpp:179
         F("Found items light up in chests, windows, crafting and on their icons", "8-9,22-24", also=["ui.*"]),
         F("Marks sit under the map mod's minimap, and the map mod can pin and borrow the search", "26,48",
           writes=["draw order"]),
@@ -191,25 +209,33 @@ MODS = [
     ], fns={
         30: ["render.instanceStage"],
     }),
-    Mod("greeneyes-autoloot-enshrouded", "greeneyes-autoloot-enshrouded/mod.json", short="autoloot", features=[
+    Mod("greeneyes-autoloot-enshrouded", "../ref-new/greeneyes-autoloot-enshrouded-1.4.2/mod.json", short="autoloot", features=[
         F("Finds the places, fields and tables in the game it needs", "1-3", quiet=True),
         F("Loots corpses, chests, plants and objects around you by itself", "4,10-16",
-          also=["world.entity*", "items.*"]),
+          also=["world.entity*", "items.*"], calls=["items.componentMapFind"]),  # ecs.cpp:17-18
         F("Reaches further and picks items up at once", "5-7", own="the game has no setting for reach or instant pickup"),
-        F("Leaves what you don't want on the ground or in the corpse", "8-9"),
+        F("Checks your pickup key and auto-collect setting before filtering loose loot and corpses", "8-9",
+          calls=["players.buttonHeld"]),  # layout_core.h:277, arealoot.cpp:974-975
         F("Salvages looted gear by itself", "17-18", writes=["salvage requests"],
           own="Kiln has no call that asks the game to salvage for a player"),
-        F("Works on other people's servers: commands, answers and per-player lists over chat", "19-23"),
+        F("Exchanges commands, answers and per-player lists over chat on other people's servers", "19-23"),
         F("Knows every item's name, category, rarity and level", "24-25"),
         F("A window in the game's look (Shift+L) with news of what was salvaged or left", "26-32,35,37-39",
-          writes=["typing state", "key hints"], also=["ui.*"]),
+          writes=["typing state", "key hints"], also=["ui.*"],
+          # panel.cpp:134-139,155,165-169,321-330
+          calls=["skills.uiLayerBegin", "skills.uiLayerEnd", "ui.uiScopeOpen", "ui.childFrame", "ui.frameSetSize",
+                 "ui.frameEnd", "ui.drawImageRef", "ui.nativeTextLine", "ui.nativeTextDraw"]),
+        F("Marks items and shows the shortcut to change the list", "", side="client",
+          hooks=["ui.drawImageColour", "ui.itemSlotDraw", "ui.actionHint", "ui.actionHints"]),  # marks.cpp:325-337
         F("The mouse does not turn the camera while the window is open", "36", writes=["mouse speed"],
           own="Kiln has no field for the mouse speed"),
-        F("A ring shows the pickup radius on the ground", "33-34", also=["vfx.*", "world.physicsRay"]),
+        F("A ring shows the pickup radius on the ground", "33-34", also=["vfx.*", "world.physicsRay"],
+          calls=["vfx.setTransform"]),  # nativeflame.h:126
         F("Settings, lists and keys in the mod's file and in Kiln", "40-45", quiet=True),
         F("Hot reload keeps the changed numbers and hooks straight", "46", quiet=True),
     ], fns={
-        21: ["ui.dispatchCommand"], 23: ["chat.chatLogAdd"], 28: ["ui.dispatchCommand"],
+        9: ["items.lootSourceInventory"],  # arealoot.cpp:2862
+        21: ["ui.dispatchCommand"], 22: ["net.serverReceive"], 23: ["chat.chatLogAdd"], 28: ["ui.dispatchCommand"],
     }),
     Mod("hd-map-addon", "worst-map-mod-enshrouded/hd/mod.json", short="hd-map", features=[
         F("Sharper map pictures, switched in Kiln", "1-4"),
@@ -221,7 +247,7 @@ MODS = [
         F("Travel to a Return Beacon you reached, from the world map", "40-43", also=["ui.*"]),
         F("A loading screen and notices in the game's look, with a picture of the hall, in your language", "5-7,29-39"),
         F("Asks the host and travels over hidden chat lines, also with text chat off", "8-12,15",
-          writes=["the text chat switch"], own="Kiln cannot send a hidden chat line for a mod"),
+          writes=["the text chat switch"]),
         F("The host records reached beacons and finished halls per account", "13-14,16,18-22", also=["world.*"]),
         F("Moves you there with the game's own teleport once the ground has loaded", "17,23-28",
           writes=["the teleport target"], own="Kiln's teleport moves a player at once, this waits for the ground"),
@@ -241,21 +267,28 @@ MODS = [
     ]),
     Mod("town-portals-enshrouded", "town-portals-enshrouded/mod.json", short="town-portals", features=[
         F("Finds the places in the game it needs", "1-2", quiet=True),
-        F("T opens a portal home; walking through moves you once the far side has loaded", "3-12,35-37",
+        F("T opens a portal home. You travel when the other side has loaded", "3-12,35-37",
           writes=["the teleport target"], own="Kiln's teleport moves a player at once, this waits for the far side",
-          also=["world.entityComponent"]),
+          also=["world.entityComponent"], calls=["world.readOther", "world.markWritten"]),  # portal_travel.cpp:511,189
         F("Portals and travel are shared between players, also with text chat off", "15-16,33-34"),
         F("The area round a portal end stays loaded and alive", "13-14,17-21",
           writes=["streaming around portals"], own="Kiln has no field for what a player's surroundings are",
           also=["world.despawnCheck"]),
         F("Water flows through a portal", "22-24", also=["world.waterDispenserToggle"]),
-        F("You cast with your own animation", "25-27"),
+        F("You cast with your own animation", "25-27", calls=["items.writeComponentTick"]),  # portal_cast.cpp:151
         F("Prompts and names in the game's look and words, with the keys and volume you set in the game", "28-32,38,46-50",
-          also=["ui.*"]),
-        F("Sounds and voice lines near portals", "51-52", also=["vfx.*"]),
+          # game_hints.h:219-241, portal_render.cpp:386,426,439,1307
+          also=["ui.*"], calls=["skills.uiLayerBegin", "skills.uiLayerEnd", "ui.uiScopeOpen", "ui.frameEnd",
+                                "ui.nativeTextLine", "ui.nativeTextDraw", "ui.drawImageSubUv"]),
+        F("Sounds and voice lines near portals", "51-52", also=["vfx.*"], calls=["ui.playSound"]),  # portal_render.cpp:1938
         F("Look through a portal at the live far side", "53-57,59-65",
+          # portal_scene_probe.cpp:784,841,2871,4587,6415,6419. portal_snapshot_gpu.inl:109
+          calls=["preview.imageSize", "preview.imageRelease", "vfx.setTransform", "render.resolveHandle",
+                 "ui.imageRegister", "ui.bindImage", "ui.imageUpload"],
           also=["render.*", "core.taskSystemCreate", "build.tlsfAllocate", "players.equipmentVisibility"]),
-        F("The portal surface, its light and stored pictures drawn with the mod's own shaders", "58"),
+        F("The portal surface, its light and stored pictures drawn with the mod's own shaders", "58",
+          # portal_composite.inl:176,323,505,606
+          calls=["ui.imageUnregister", "render.cmdChunkAlloc", "render.passFlushBarriers", "render.passDeclareUse"]),
         F("The view from home is kept on disk; other mods can show the portals; settings in Kiln", "39-45,66"),
     ], fns={
         53: ["render.view"],
@@ -263,7 +296,7 @@ MODS = [
         55: ["render.projectionDescription", "render.projectionMatrix"],
         62: ["render.renderScale", "render.mipSolver"],
     }),
-    Mod("worst-map-mod", "worst-map-mod-enshrouded/mod.json", short="worst-map", notes=[
+    Mod("worst-map-mod", "../mods/x/The-Worst-Map-Mod-1.4.9/greeneye/unlock-map-markers/mod.json", short="worst-map", notes=[
         "It finds some of the places it patches by searching the game's code in memory. Where Kiln or the adapter has "
         "changed those bytes, it does not find the place and switches that feature off.",
     ], features=[
@@ -282,10 +315,13 @@ MODS = [
         F("Outlines show chests and veins through walls", "35-38,57,62", also=["render.outlineColour"]),
         F("Wells and barrels you build show as water", "34"),
         F("A live 3D view and base photos at noon and midnight", "16-17,45-46,70-71,88",
-          fields=[("localCamera.fov", "writes in place")], field_rows="70",
+          fields=CAMERA + [("localCamera.fov", "writes in place")], field_rows="70",  # map_key_panel.cpp:20955,21318
           writes=["camera and time of day", "light reach", "mouse and key input"],
           own="only while the view or a photo runs"),
-        F("Sharper HD map pictures and vein surfaces", "12,43-44,58,77", also=["render.*"]),
+        F("Sharper HD map pictures and vein surfaces", "12,43-44,58,77", also=["render.*"],
+          # hd_pool.inl:56,59,107,252,257. vein_surface.inl:464
+          calls=["ui.imageRegister", "ui.imageUnregister", "ui.imageUpload", "ui.bindImage", "preview.imageRelease",
+                 "render.cmdChunkAlloc"]),
         F("The minimap takes the mouse and the controller when you want it", "40,69,83-85",
           writes=["mouse speed"], own="Kiln has no field for the mouse speed"),
         F("Draws its panels with the game's UI toolkit", "48-50,53,72,96", writes=["draw order", "the map's edge"], also=["ui.*"]),

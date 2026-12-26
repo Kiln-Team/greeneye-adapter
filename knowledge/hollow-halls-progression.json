@@ -155,8 +155,7 @@
    },
    "writes": [
     "the text chat switch"
-   ],
-   "own": "Kiln cannot send a hidden chat line for a mod"
+   ]
   },
   {
    "what": "The host records reached beacons and finished halls per account",

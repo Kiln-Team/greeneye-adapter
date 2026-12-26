@@ -164,6 +164,8 @@ def build_table(build_record: Path, game_functions: Path, registry_dir: Path | N
         "steam_build": br.get("steam_build", 0),
         "verified": bool(br.get("verified", False)),
         "symbols": symbols,
+        "constants": {k: _parse_rva(v) for k, v in br.get("constants", {}).items()
+                      if k in ("chat/cmd.tail", "chat/cmd.send_chat")},
         "features": features,
         "functions": functions,
         "calls": calls,

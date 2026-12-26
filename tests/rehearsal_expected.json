@@ -1,5 +1,11 @@
 {
-  "adapter": [],
+  "adapter": [
+    {
+      "function": "ui.dispatchCommand",
+      "kind": "wrap",
+      "links": 2
+    }
+  ],
   "all": {
     "mods": {
       "air-time": {
@@ -7,9 +13,11 @@
         "notFound": 1,
         "routes": {
           "function": 6,
-          "named call": 29
+          "named call": 29,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.0.3"
       },
       "auto-loot": {
         "codeChanges": 4,
@@ -17,9 +25,11 @@
         "routes": {
           "function": 10,
           "hook chain": 1,
-          "named call": 7
+          "named call": 7,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.4.2"
       },
       "continue": {
         "codeChanges": 0,
@@ -28,7 +38,8 @@
           "function": 3,
           "named call": 3
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.3.12"
       },
       "deshrouded": {
         "codeChanges": 1,
@@ -37,9 +48,11 @@
           "call site": 1,
           "function": 4,
           "hook chain": 1,
-          "named call": 7
+          "named call": 7,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.0.7"
       },
       "find": {
         "codeChanges": 0,
@@ -48,9 +61,11 @@
           "call site": 8,
           "function": 10,
           "hook chain": 1,
-          "named call": 17
+          "named call": 17,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.2.27"
       },
       "hollow-halls-progression": {
         "codeChanges": 0,
@@ -59,7 +74,8 @@
           "function": 6,
           "named call": 4
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.0.11"
       },
       "map-teleport": {
         "codeChanges": 0,
@@ -68,7 +84,8 @@
           "function": 7,
           "named call": 15
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.1.18"
       },
       "quick-deposit": {
         "codeChanges": 0,
@@ -76,9 +93,11 @@
         "routes": {
           "call site": 6,
           "function": 12,
-          "named call": 9
+          "named call": 9,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.3.36"
       },
       "radiance": {
         "codeChanges": 0,
@@ -86,9 +105,11 @@
         "routes": {
           "call site": 1,
           "function": 2,
-          "named call": 3
+          "named call": 3,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.3.2"
       },
       "town-portal": {
         "codeChanges": 0,
@@ -96,9 +117,11 @@
         "routes": {
           "function": 32,
           "hook chain": 1,
-          "named call": 10
+          "named call": 10,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "2.0.14"
       },
       "unlock-map-markers": {
         "codeChanges": 7,
@@ -108,33 +131,38 @@
           "function": 26,
           "hook chain": 3,
           "named call": 20,
+          "other DLL": 2,
           "own jump": 1
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.4.9"
       }
     }
   },
   "format": 1,
   "hotReload": {
-    "adapter": [],
     "mods": {
       "air-time": {
         "codeChanges": 0,
         "notFound": 1,
         "routes": {
           "function": 6,
-          "named call": 29
+          "named call": 29,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.0.3"
       },
       "auto-loot": {
         "codeChanges": 4,
         "notFound": 1,
         "routes": {
           "function": 7,
-          "named call": 5
+          "named call": 5,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.4.2"
       },
       "continue": {
         "codeChanges": 0,
@@ -143,7 +171,8 @@
           "function": 3,
           "named call": 3
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.3.12"
       },
       "deshrouded": {
         "codeChanges": 1,
@@ -152,9 +181,11 @@
           "call site": 1,
           "function": 4,
           "hook chain": 1,
-          "named call": 7
+          "named call": 7,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.0.7"
       },
       "find": {
         "codeChanges": 0,
@@ -163,9 +194,11 @@
           "call site": 8,
           "function": 10,
           "hook chain": 1,
-          "named call": 17
+          "named call": 17,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.2.27"
       },
       "hollow-halls-progression": {
         "codeChanges": 0,
@@ -174,7 +207,8 @@
           "function": 6,
           "named call": 4
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.0.11"
       },
       "map-teleport": {
         "codeChanges": 0,
@@ -183,7 +217,8 @@
           "function": 7,
           "named call": 15
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.1.18"
       },
       "quick-deposit": {
         "codeChanges": 0,
@@ -191,9 +226,11 @@
         "routes": {
           "call site": 6,
           "function": 12,
-          "named call": 9
+          "named call": 9,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.3.36"
       },
       "radiance": {
         "codeChanges": 0,
@@ -201,9 +238,11 @@
         "routes": {
           "call site": 1,
           "function": 2,
-          "named call": 3
+          "named call": 3,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.3.2"
       },
       "town-portal": {
         "codeChanges": 0,
@@ -211,9 +250,11 @@
         "routes": {
           "function": 32,
           "hook chain": 1,
-          "named call": 10
+          "named call": 10,
+          "other DLL": 2
         },
-        "status": "started"
+        "status": "started",
+        "version": "2.0.14"
       },
       "unlock-map-markers": {
         "codeChanges": 7,
@@ -223,9 +264,11 @@
           "function": 26,
           "hook chain": 3,
           "named call": 20,
+          "other DLL": 2,
           "own jump": 1
         },
-        "status": "started"
+        "status": "started",
+        "version": "1.4.9"
       }
     },
     "reloaded": [
@@ -248,9 +291,11 @@
       "notFound": 1,
       "routes": {
         "function": 6,
-        "named call": 29
+        "named call": 29,
+        "other DLL": 2
       },
-      "status": "started"
+      "status": "started",
+      "version": "1.0.3"
     },
     "auto-loot": {
       "codeChanges": 4,
@@ -258,9 +303,11 @@
       "routes": {
         "function": 10,
         "hook chain": 1,
-        "named call": 7
+        "named call": 7,
+        "other DLL": 2
       },
-      "status": "started"
+      "status": "started",
+      "version": "1.4.2"
     },
     "continue": {
       "codeChanges": 0,
@@ -269,7 +316,8 @@
         "function": 3,
         "named call": 3
       },
-      "status": "started"
+      "status": "started",
+      "version": "1.3.12"
     },
     "deshrouded": {
       "codeChanges": 1,
@@ -278,9 +326,11 @@
         "call site": 1,
         "function": 4,
         "hook chain": 1,
-        "named call": 7
+        "named call": 7,
+        "other DLL": 2
       },
-      "status": "started"
+      "status": "started",
+      "version": "1.0.7"
     },
     "find": {
       "codeChanges": 0,
@@ -289,9 +339,11 @@
         "call site": 8,
         "function": 10,
         "hook chain": 1,
-        "named call": 17
+        "named call": 17,
+        "other DLL": 2
       },
-      "status": "started"
+      "status": "started",
+      "version": "1.2.27"
     },
     "hollow-halls-progression": {
       "codeChanges": 0,
@@ -300,7 +352,8 @@
         "function": 6,
         "named call": 4
       },
-      "status": "started"
+      "status": "started",
+      "version": "1.0.11"
     },
     "map-teleport": {
       "codeChanges": 0,
@@ -309,7 +362,8 @@
         "function": 7,
         "named call": 15
       },
-      "status": "started"
+      "status": "started",
+      "version": "1.1.18"
     },
     "quick-deposit": {
       "codeChanges": 0,
@@ -317,9 +371,11 @@
       "routes": {
         "call site": 6,
         "function": 12,
-        "named call": 9
+        "named call": 9,
+        "other DLL": 2
       },
-      "status": "started"
+      "status": "started",
+      "version": "1.3.36"
     },
     "radiance": {
       "codeChanges": 0,
@@ -327,9 +383,11 @@
       "routes": {
         "call site": 1,
         "function": 2,
-        "named call": 3
+        "named call": 3,
+        "other DLL": 2
       },
-      "status": "started"
+      "status": "started",
+      "version": "1.3.2"
     },
     "town-portal": {
       "codeChanges": 0,
@@ -337,9 +395,11 @@
       "routes": {
         "function": 32,
         "hook chain": 1,
-        "named call": 10
+        "named call": 10,
+        "other DLL": 2
       },
-      "status": "started"
+      "status": "started",
+      "version": "2.0.14"
     },
     "unlock-map-markers": {
       "codeChanges": 7,
@@ -349,9 +409,11 @@
         "function": 26,
         "hook chain": 3,
         "named call": 20,
+        "other DLL": 2,
         "own jump": 1
       },
-      "status": "started"
+      "status": "started",
+      "version": "1.4.9"
     }
   }
 }

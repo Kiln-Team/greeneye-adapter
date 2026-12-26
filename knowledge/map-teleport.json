@@ -177,8 +177,7 @@
    },
    "writes": [
     "the text chat switch"
-   ],
-   "own": "Kiln cannot send a hidden chat line for a mod"
+   ]
   },
   {
    "what": "Works with the map mod's pins, levels and live view",

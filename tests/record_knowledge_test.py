@@ -133,6 +133,20 @@ with tempfile.TemporaryDirectory() as tmp:
     stops(run("F('x', '1-2'), F('y', '3-4')"), "does not say what it writes", "a write without a name")
     stops(run("F('x', '1-2', writes=['x'], quiet=True), F('y', '3-4')"), "is quiet and touches the game", "a hook left off the page")
 
+    def with_call(name):
+        return run(good.replace("writes=['stamina']", f"writes=['stamina'], calls=['{name}']"))
+
+    stops(with_call("world.noSuch"), "not a function Kiln lists", "unknown source call")
+    stops(with_call("world.playerSystem"), "no call mode", "source call without a callable binding")
+    stops(run(good.replace("'3-4', also", "'3', also").replace("'render.*'])", "'render.*']), F('Server', '4', calls=['ui.button'])")),
+          "client-only in Kiln", "source call contradicts feature side")
+    result = with_call("queries.voxelRay")
+    check(result.returncode == 0, "source call also in another feature: " + result.stderr[-250:])
+    if result.returncode == 0:
+        doc = json.loads((root / "out/some-mod.json").read_text())
+        check([c for c in doc["calls"] if c["id"] == "queries.voxelRay"] == [{"id": "queries.voxelRay", "side": "both"}],
+              "same function called on two sides is listed once")
+
     # A call row whose audit side contradicts Kiln's catalog side must stop loudly.
     put(root / "audit/some-mod.json", [
         {"id": "some-mod/1", "kind": "hook", "side": "client", "game": {"symbol": "world.playerSystem"}},
@@ -220,6 +234,42 @@ if instance_file.is_file():
     check("playerState[*].gliderBlocked" in in_place_refs["map-teleport"],
           f"map-teleport declares gliderBlocked: {sorted(in_place_refs['map-teleport'])}")
     check(not in_place_refs["deshrouded"], "deshrouded does not put definition fog.* in inPlace")
+    panel = {"skills.uiLayerBegin", "skills.uiLayerEnd", "ui.uiScopeOpen", "ui.frameEnd",
+             "ui.nativeTextLine", "ui.nativeTextDraw"}
+    images = {"ui.imageRegister", "ui.imageUnregister", "ui.imageUpload", "ui.bindImage",
+              "preview.imageRelease", "render.cmdChunkAlloc"}
+    source_calls = {
+        "air-time": {"gameplay.programTime", "items.attrFind", "vfx.fxStop", "world.currentEntityId"},
+        "quick-deposit": {"render.outlineInstance", "ui.childFrame", "ui.frameEnd"},
+        "auto-loot": panel | {"ui.childFrame", "ui.frameSetSize", "ui.drawImageRef", "vfx.setTransform",
+                              "players.buttonHeld", "items.componentMapFind"},
+        "find": panel | {"ui.childFrame", "ui.subLayerPush", "ui.subLayerPop", "render.outlineInstance"},
+        "town-portal": panel | images | {"ui.drawImageSubUv", "ui.playSound", "vfx.setTransform", "world.readOther",
+                                         "world.markWritten", "items.writeComponentTick", "preview.imageSize",
+                                         "render.passDeclareUse", "render.passFlushBarriers", "render.resolveHandle"},
+        "unlock-map-markers": images,
+    }
+    for mid, ids in source_calls.items():
+        calls = {c["id"]: c["side"] for c in docs[mid]["calls"]}
+        for fid in sorted(ids):
+            side = "both" if (mid, fid) in {("auto-loot", "players.buttonHeld"), ("auto-loot", "items.componentMapFind"),
+                                             ("town-portal", "world.readOther"), ("town-portal", "world.markWritten")} else "client"
+            check(calls.get(fid) == side, f"{mid} calls {fid} on {side}")
+        called = {x["id"] for f in docs[mid]["features"] for x in f.get("functions", []) if x["how"] == "called"}
+        check(called == calls.keys(), f"{mid} feature calls and top-level calls agree")
+    for mid, ids in {"town-portal": {"render.viewUpdate", "render.importImage"},
+                     "quick-deposit": {"world.currentEntityId", "gameplay.emitEvent"},
+                     "auto-loot": {"world.entityRecord"}}.items():
+        check(not ids.intersection(c["id"] for c in docs[mid]["calls"]), f"{mid} excludes lookups and unused code")
+    for mid, version in (("auto-loot", "1.4.2"), ("unlock-map-markers", "1.4.9")):
+        check(docs[mid]["version"] == version, f"{mid} source version {version}")
+    for mid in ("air-time", "unlock-map-markers"):
+        check({f"localCamera[*].position.{axis}" for axis in "xyz"} <= in_place_refs[mid], f"{mid} shifts camera output")
+    check({"ref": "playerState[*].pendingFallDamage", "side": "both"} in docs["air-time"]["inPlace"],
+          "Air Time clears a player's pending fall damage on both sides")
+    check(any(e == {"ref": "playerState[*].outsideCountdown", "side": "client"} for e in docs["air-time"]["inPlace"]),
+          "Air Time installs the height hook on the client only")
+
     # Hook-only functions from portion*.json must not appear in calls.
     check("world.playerSystem" not in {c["id"] for c in docs["air-time"].get("calls", [])},
           "air-time calls excludes hook-only world.playerSystem")

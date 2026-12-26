@@ -11,6 +11,7 @@ lists don't have, a row no feature holds, or a feature naming a row that isn't t
 import argparse
 import fnmatch
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -18,7 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 WAVE = Path("/mnt/Dongus/kiln-wave/greeneye")
-KILN = Path("/mnt/Dongus/kiln-wave/dev33/wt/v1-freeze")
+KILN = Path(os.environ.get("KILN_REF", WAVE / "wt/kiln-lab"))
 BINARIES = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
 
 # The calls a mod redirects that the adapter turns into a hook on the function itself (src/kiln/place.h kWhole).
@@ -190,7 +191,7 @@ class Maker:
         call_sides = {}
         for f in features:
             here = []
-            for n in numbers(f.rows):
+            for n in numbers(f.rows) if f.rows else ():
                 if n not in rows:
                     fail(f"{where}: '{f.what}' names row {n} of {audit}, which has none")
                 if (audit, n) in seen:
@@ -215,11 +216,31 @@ class Maker:
                         call_sides.setdefault(name, set()).add(eff)
                 if how and not found:
                     unnamed[row["kind"]] = unnamed.get(row["kind"], 0) + 1
-            if f.quiet and GAME_KINDS & set(kinds):
+            if f.quiet and (GAME_KINDS & set(kinds) or f.calls or f.hooks):
                 fail(f"{where}: '{f.what}' is quiet and touches the game")
             if kinds.get("state-write") and not f.writes:
                 fail(f"{where}: '{f.what}' does not say what it writes")
             entry = {"what": f.what, "side": side_of([r for _, r in here])}
+            if f.side:
+                if not intersect_side(f.side, entry["side"]):
+                    fail(f"{where}: '{f.what}' contradicts the audit side")
+                entry["side"] = f.side
+            # A direct call can coexist with a redirect. The audit totals still count only audit rows.
+            for name in f.calls:
+                self.known_function(name, where)
+                target = self.catalog_by_id.get(name, {})
+                if "call" not in target.get("modes", []):
+                    # Autoloot calls this internal test directly. uses::only_noted records the denial.
+                    if not (where == "auto-loot" and name == "players.buttonHeld" and target.get("stability") == "internal"):
+                        fail(f"{where}: {name} has no call mode")
+                side = target.get("side", "both")
+                eff = intersect_side(entry["side"], side)
+                if not eff:
+                    fail(f"{where}: {name} is {side}-only in Kiln, but feature says {entry['side']}")
+                call_sides.setdefault(name, set()).add(eff)
+                functions[name, "called"] = None
+            for name in f.hooks:
+                functions[self.known_function(name, where), "hooked"] = None
             if shared:
                 entry["shared"] = True
             if functions:
@@ -362,24 +383,26 @@ class Maker:
         out = [
             "# What each Greeneye mod does, and what of it goes through Kiln",
             "",
-            "Made by `tools/knowledge.py` from a reading of the mods' sources; change that, not this page. It says what the "
-            "mods' code does. Nothing here has been tried in the running game yet.",
+            "This page describes the released mods from their source code. Nothing here has been tried in the running game yet.",
+            "Edit the inputs to `tools/knowledge.py` to update this page.",
             "",
-            "The mods run as they are. What the adapter changes is how their code gets into the game: a hook a mod asks for "
-            "becomes a Kiln hook, so that Kiln mods and Greeneye mods can work on the same function, and a single call a mod "
-            "takes over becomes a Kiln wrapper on that call where Kiln has a name for it. Everything else stays the mod's "
-            "own: what it calls in the game, what it writes there and what it draws. For functions a mod calls itself, the "
-            "adapter tells Kiln's function service that the mod uses them (`prepare_call` for `advanced` and `service` "
-            "functions; `internal` ones are listed in `greeneye-adapter.json` so `kiln.log` stays readable). Where it writes "
-            "a value that Kiln's instance registries have, the adapter tells Kiln that the mod writes it itself "
-            "(`declare_in_place`). Kiln's names below say which part of "
-            "the game that is, not that Kiln does it. \"Noted with Kiln\" means that Kiln's Gate lists the changed place and "
-            "the mod's name.",
+            "The adapter asks Kiln to install hooks and wrap named calls. This lets several mods share a function. "
+            "A mod still decides what to call, write and draw. Where Kiln cannot install a hook, the adapter can use "
+            "a jump like Greeneye Loader's. “Noted with Kiln” means that Kiln's Gate records the place and the mod's name.",
+            "",
+            "For each started mod the adapter uses a list of functions found in its source. It asks Kiln to prepare "
+            "`advanced` and `service` functions on the appropriate tick (`prepare_call`). The report lists "
+            "`internal` functions without logging them to Kiln. When the mod writes an instance field directly, "
+            "the adapter declares that field to Kiln (`declare_in_place`). A declaration describes a possible write.",
+            "",
+            "Kiln can send hidden chat lines that reach the server unchanged. The mod still handles the replies. "
+            "See the [input and chat notes](../README.md#keyboard-and-mouse) for the exceptions.",
             "",
             "## All mods together",
             "",
-            "Each number counts entries of the audit. One entry is one thing a mod does, sometimes at several places in the "
-            "game. The places a running game really has, mod by mod, are in `kiln/state/greeneye-adapter.json`.",
+            "This table counts entries in the original audit. One entry may cover several places. The feature lists "
+            "below also include calls and hooks found in later source checks. The adapter reports the places it found "
+            "at startup in `kiln/state/greeneye-adapter.json`.",
             "",
             "| What the mods do | What becomes of it | Entries |",
             "|---|---|---|",
@@ -393,9 +416,8 @@ class Maker:
             f"| Take over other calls | The calls lead to the mod, as with Greeneye Loader, noted with Kiln "
             f"| {n('redirect')} |",
             f"| Change the game's code themselves | Stays, noted with Kiln | {n('patch')} |",
-            f"| Call the game's functions themselves | Stays; Kiln knows the names for {n('call named')} of the entries and "
-            f"is told the mod uses its advanced and service ones | {calls} |",
-            f"| Write the game's data themselves, some of it for one moment only | Stays; {n('write field')} of the entries "
+            f"| Call the game's functions themselves | Kiln has names for {n('call named')} entries | {calls} |",
+            f"| Write the game's data themselves, some of it for one moment only | {n('write field')} entries "
             f"write values that Kiln's registries have too | {writes} |",
             "",
         ]
@@ -404,11 +426,10 @@ class Maker:
             out += [f"{left} more {'entry is' if left == 1 else 'entries are'} left out: not the game's own code or data in a released mod, but "
                     + ", ".join(f"{count} {why}" for why, count in sorted(apart.items(), key=lambda x: -x[1])) + ".", ""]
         out += [
-            "A mod that looks up a Windows function while it runs (`GetProcAddress`) is not seen doing so; a code change it "
-            "makes that way is missing from the report.",
+            "The adapter cannot track every Windows function a mod looks up at runtime. Code changes made through "
+            "those functions may be missing from the report.",
             "",
-            "Settings, keys, starting up and reloading are left out below: every mod has them, and they touch nothing of the "
-            "game.",
+            "The tables omit routine settings, key bindings, startup and reload steps.",
             "",
             "## What several mods share",
             "",

@@ -2,7 +2,7 @@
  "format": 1,
  "id": "auto-loot",
  "name": "Greeneye's Autoloot",
- "version": "1.3.0",
+ "version": "1.4.2",
  "side": "both",
  "writes": [
   {
@@ -43,6 +43,10 @@
      "how": "hooked"
     },
     {
+     "id": "items.componentMapFind",
+     "how": "called"
+    },
+    {
      "id": "world.currentEntityId",
      "how": "called"
     },
@@ -64,7 +68,7 @@
     },
     {
      "id": "world.entityRecord",
-     "how": "called"
+     "how": "used"
     }
    ],
    "kinds": {
@@ -83,15 +87,22 @@
    "own": "the game has no setting for reach or instant pickup"
   },
   {
-   "what": "Leaves what you don't want on the ground or in the corpse",
+   "what": "Checks your pickup key and auto-collect setting before filtering loose loot and corpses",
    "side": "both",
    "functions": [
+    {
+     "id": "items.lootSourceInventory",
+     "how": "one call redirected"
+    },
+    {
+     "id": "players.buttonHeld",
+     "how": "called"
+    },
     {
      "id": "world.spatialQuery",
      "how": "one call redirected"
     }
    ],
-   "unnamed": 1,
    "kinds": {
     "redirect": 2
    }
@@ -110,7 +121,7 @@
    "own": "Kiln has no call that asks the game to salvage for a player"
   },
   {
-   "what": "Works on other people's servers: commands, answers and per-player lists over chat",
+   "what": "Exchanges commands, answers and per-player lists over chat on other people's servers",
    "side": "both",
    "functions": [
     {
@@ -122,11 +133,14 @@
      "how": "hooked"
     },
     {
+     "id": "net.serverReceive",
+     "how": "hooked"
+    },
+    {
      "id": "ui.dispatchCommand",
      "how": "called"
     }
    ],
-   "unnamed": 1,
    "kinds": {
     "call": 2,
     "hook": 3
@@ -155,6 +169,18 @@
      "how": "one call redirected"
     },
     {
+     "id": "skills.uiLayerBegin",
+     "how": "called"
+    },
+    {
+     "id": "skills.uiLayerEnd",
+     "how": "called"
+    },
+    {
+     "id": "ui.childFrame",
+     "how": "called"
+    },
+    {
      "id": "ui.commandLoop",
      "how": "hooked"
     },
@@ -163,8 +189,32 @@
      "how": "called"
     },
     {
+     "id": "ui.drawImageRef",
+     "how": "called"
+    },
+    {
+     "id": "ui.frameEnd",
+     "how": "called"
+    },
+    {
+     "id": "ui.frameSetSize",
+     "how": "called"
+    },
+    {
+     "id": "ui.nativeTextDraw",
+     "how": "called"
+    },
+    {
+     "id": "ui.nativeTextLine",
+     "how": "called"
+    },
+    {
      "id": "ui.playStateUi",
      "how": "hooked"
+    },
+    {
+     "id": "ui.uiScopeOpen",
+     "how": "called"
     },
     {
      "id": "ui.bindingRow",
@@ -241,6 +291,29 @@
    ]
   },
   {
+   "what": "Marks items and shows the shortcut to change the list",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.actionHint",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.actionHints",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.drawImageColour",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.itemSlotDraw",
+     "how": "hooked"
+    }
+   ],
+   "kinds": {}
+  },
+  {
    "what": "The mouse does not turn the camera while the window is open",
    "side": "client",
    "kinds": {
@@ -261,6 +334,10 @@
     },
     {
      "id": "vfx.createInstance",
+     "how": "called"
+    },
+    {
+     "id": "vfx.setTransform",
      "how": "called"
     },
     {
@@ -384,7 +461,23 @@
    "side": "both"
   },
   {
+   "id": "items.componentMapFind",
+   "side": "both"
+  },
+  {
+   "id": "players.buttonHeld",
+   "side": "both"
+  },
+  {
    "id": "queries.voxelRay",
+   "side": "client"
+  },
+  {
+   "id": "skills.uiLayerBegin",
+   "side": "client"
+  },
+  {
+   "id": "skills.uiLayerEnd",
    "side": "client"
   },
   {
@@ -393,6 +486,10 @@
   },
   {
    "id": "ui.button",
+   "side": "client"
+  },
+  {
+   "id": "ui.childFrame",
    "side": "client"
   },
   {
@@ -408,11 +505,23 @@
    "side": "client"
   },
   {
+   "id": "ui.drawImageRef",
+   "side": "client"
+  },
+  {
    "id": "ui.fancyBox",
    "side": "client"
   },
   {
    "id": "ui.fillWidget",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameEnd",
+   "side": "client"
+  },
+  {
+   "id": "ui.frameSetSize",
    "side": "client"
   },
   {
@@ -436,6 +545,14 @@
    "side": "client"
   },
   {
+   "id": "ui.nativeTextDraw",
+   "side": "client"
+  },
+  {
+   "id": "ui.nativeTextLine",
+   "side": "client"
+  },
+  {
    "id": "ui.nineSlice",
    "side": "client"
   },
@@ -445,6 +562,10 @@
   },
   {
    "id": "ui.slider",
+   "side": "client"
+  },
+  {
+   "id": "ui.uiScopeOpen",
    "side": "client"
   },
   {
@@ -460,15 +581,15 @@
    "side": "client"
   },
   {
+   "id": "vfx.setTransform",
+   "side": "client"
+  },
+  {
    "id": "world.currentEntityId",
    "side": "both"
   },
   {
    "id": "world.entityComponent",
-   "side": "both"
-  },
-  {
-   "id": "world.entityRecord",
    "side": "both"
   },
   {

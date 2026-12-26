@@ -19,11 +19,19 @@
   },
   {
    "name": "the countdown",
-   "side": "both"
+   "side": "client"
   },
   {
    "name": "velocity",
    "side": "both"
+  },
+  {
+   "name": "pending fall damage",
+   "side": "both"
+  },
+  {
+   "name": "camera position",
+   "side": "client"
   },
   {
    "name": "steering",
@@ -75,6 +83,10 @@
      "how": "one call redirected"
     },
     {
+     "id": "gameplay.programTime",
+     "how": "called"
+    },
+    {
      "id": "players.jumpStep",
      "how": "one call redirected"
     },
@@ -91,6 +103,12 @@
   {
    "what": "Stamina and mana never run out while gliding or air jumping",
    "side": "both",
+   "functions": [
+    {
+     "id": "items.attrFind",
+     "how": "called"
+    }
+   ],
    "fields": [
     {
      "ref": "playerState.attributes.stamina",
@@ -131,7 +149,7 @@
   },
   {
    "what": "A longer countdown above the world border",
-   "side": "both",
+   "side": "client",
    "functions": [
     {
      "id": "players.outsideZoneTick",
@@ -251,13 +269,22 @@
      "how": "used"
     }
    ],
+   "fields": [
+    {
+     "ref": "playerState.pendingFallDamage",
+     "how": "writes in place"
+    }
+   ],
    "kinds": {
     "redirect": 1
-   }
+   },
+   "writes": [
+    "pending fall damage"
+   ]
   },
   {
    "what": "The camera, the glider wing, your body and your gear move along with the tricks",
-   "side": "both",
+   "side": "client",
    "functions": [
     {
      "id": "camera.transform",
@@ -276,13 +303,36 @@
      "how": "one call redirected"
     }
    ],
+   "fields": [
+    {
+     "ref": "localCamera.position.x",
+     "how": "writes in place"
+    },
+    {
+     "ref": "localCamera.position.y",
+     "how": "writes in place"
+    },
+    {
+     "ref": "localCamera.position.z",
+     "how": "writes in place"
+    }
+   ],
    "kinds": {
     "redirect": 4
-   }
+   },
+   "writes": [
+    "camera position"
+   ]
   },
   {
    "what": "Knows where you are and when you land",
    "side": "client",
+   "functions": [
+    {
+     "id": "world.currentEntityId",
+     "how": "called"
+    }
+   ],
    "fields": [
     {
      "ref": "localPlayer.entity",
@@ -369,6 +419,10 @@
     },
     {
      "id": "vfx.fxPlay",
+     "how": "called"
+    },
+    {
+     "id": "vfx.fxStop",
      "how": "called"
     },
     {
@@ -567,6 +621,14 @@
    "side": "client"
   },
   {
+   "id": "gameplay.programTime",
+   "side": "client"
+  },
+  {
+   "id": "items.attrFind",
+   "side": "client"
+  },
+  {
    "id": "players.writeAttributes",
    "side": "client"
   },
@@ -639,7 +701,15 @@
    "side": "client"
   },
   {
+   "id": "vfx.fxStop",
+   "side": "client"
+  },
+  {
    "id": "vfx.setSettings",
+   "side": "client"
+  },
+  {
+   "id": "world.currentEntityId",
    "side": "client"
   },
   {
@@ -648,6 +718,18 @@
   }
  ],
  "inPlace": [
+  {
+   "ref": "localCamera[*].position.x",
+   "side": "client"
+  },
+  {
+   "ref": "localCamera[*].position.y",
+   "side": "client"
+  },
+  {
+   "ref": "localCamera[*].position.z",
+   "side": "client"
+  },
   {
    "ref": "playerState[*].airJumpsUsed",
    "side": "both"
@@ -662,6 +744,10 @@
   },
   {
    "ref": "playerState[*].outsideCountdown",
+   "side": "client"
+  },
+  {
+   "ref": "playerState[*].pendingFallDamage",
    "side": "both"
   },
   {
