@@ -26,6 +26,10 @@
    "side": "both"
   },
   {
+   "name": "pending fall damage",
+   "side": "both"
+  },
+  {
    "name": "camera position",
    "side": "client"
   },
@@ -265,9 +269,18 @@
      "how": "used"
     }
    ],
+   "fields": [
+    {
+     "ref": "playerState.pendingFallDamage",
+     "how": "writes in place"
+    }
+   ],
    "kinds": {
     "redirect": 1
-   }
+   },
+   "writes": [
+    "pending fall damage"
+   ]
   },
   {
    "what": "The camera, the glider wing, your body and your gear move along with the tricks",
@@ -732,6 +745,10 @@
   {
    "ref": "playerState[*].outsideCountdown",
    "side": "client"
+  },
+  {
+   "ref": "playerState[*].pendingFallDamage",
+   "side": "both"
   },
   {
    "ref": "playerState[*].updraftUsed",

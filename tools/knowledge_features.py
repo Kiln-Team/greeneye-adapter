@@ -96,7 +96,8 @@ MODS = [
           fields=VELOCITY, writes=["velocity"], field_rows="26",
           also=["players.gravity", "players.motion", "players.writeMotion", "players.writeAttributes", "players.buttonHeld",
                 "creatureFlight.writeVelocity", "combat.addToAttribute"]),
-        F("No fall damage", "29", also=["players.fallDamage"]),
+        F("No fall damage", "29", fields=[("playerState.pendingFallDamage", "writes in place")],
+          writes=["pending fall damage"], also=["players.fallDamage"]),  # main.cpp:866-875,972-973
         F("The camera, the glider wing, your body and your gear move along with the tricks", "30-33",
           fields=CAMERA, writes=["camera position"], side="client"),  # camera.h:103-104
         F("Knows where you are and when you land", "34", fields=[("localPlayer.entity", "reads")],

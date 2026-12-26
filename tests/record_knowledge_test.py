@@ -265,6 +265,8 @@ if instance_file.is_file():
         check(docs[mid]["version"] == version, f"{mid} source version {version}")
     for mid in ("air-time", "unlock-map-markers"):
         check({f"localCamera[*].position.{axis}" for axis in "xyz"} <= in_place_refs[mid], f"{mid} shifts camera output")
+    check({"ref": "playerState[*].pendingFallDamage", "side": "both"} in docs["air-time"]["inPlace"],
+          "Air Time clears a player's pending fall damage on both sides")
     check(any(e == {"ref": "playerState[*].outsideCountdown", "side": "client"} for e in docs["air-time"]["inPlace"]),
           "Air Time installs the height hook on the client only")
 
