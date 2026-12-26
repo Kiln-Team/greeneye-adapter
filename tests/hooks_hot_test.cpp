@@ -1441,6 +1441,16 @@ int main() {
     writing();
     hook_list();
     reserve();
+
+    // One cell left for two more calls. A partial group would silently return two
+    // different originals, so the second redirect must fail and roll back the first.
+    hot::g_choiceCount = hot::kChoices - 1;
+    gh::Mod limit("limit");
+    check(!limit.start([](const GreeneyeHost* h) {
+              return D<80>::redirect(h, site_call(58)) && D<81>::redirect(h, site_call(59));
+          }) && row("limit", Route::Refused, site_call(59), hot::CalleeOf(site_call(59)), "redirect limit", true) &&
+              site58(2, 3) == want(32) + 11 && site59(2, 3) == want(32) + 11,
+          "a full continuation table refuses the redirect and leaves the live mod alone", rows("limit"));
     check(g_pointer != nullptr, "game11's pointer stays");
     std::printf("hooks_hot_test: %d passed, %d failed\n", g_pass, g_fail);
     std::fflush(stdout);
