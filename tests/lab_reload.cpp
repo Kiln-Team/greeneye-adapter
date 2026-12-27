@@ -9,6 +9,7 @@
 //   nest     two threads for 20 s: one holds a lease nearly all the time and takes a second one inside it whenever the
 //            other thread is refused, which is while Kiln closes the mod for a reload
 //   look     ask Kiln for the service, call it and say what it answers
+//   shroud   say which kinds of Shroud the game takes for cleared, at every change (stays until the file is gone)
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -82,6 +83,27 @@ void look() {
     say(line);
 }
 
+// The game's own result of its last Shroud update: one bit per kind, in the world's mapping. Between two steps nothing
+// runs that changes it. The place is the one Deshrouded 1.1.0 reads (src/cleared.h, MIT, Copyright (c) 2026 Greeneye0).
+void shroud() {
+    static uint64_t last[4];
+    static bool said = false;
+    const uintptr_t world = g_ctx->api->server_world();
+    if (!world) return;
+    uintptr_t map = g_ctx->api->singleton(world, KilnStr{"FogVoxelMapping", 15});
+    if (!map) map = g_ctx->api->singleton(world, KilnStr{"keen::FogVoxelMapping", 21});
+    if (!map) return;
+    uint64_t now[4];
+    std::memcpy(now, reinterpret_cast<const void*>(map + 0x560), sizeof now);
+    if (said && !std::memcmp(now, last, sizeof now)) return;
+    std::memcpy(last, now, sizeof now);
+    said = true;
+    std::string line = "lab-reload shroud: cleared kinds [";
+    for (unsigned kind = 0; kind < 256; ++kind)
+        if (now[kind / 64] >> (kind % 64) & 1) line += " " + std::to_string(kind);
+    say((line + " ]").c_str());
+}
+
 // Started by one generation and ended by it: a copy of the DLL stays loaded, so a late thread runs on valid code.
 void nest() {
     using namespace std::chrono_literals;
@@ -126,6 +148,7 @@ void KILN_CALL OnStep(const KilnTickInfo*, void*) {
     const kiln::NativeLease lease(g_ctx);
     if (!lease) return;
     const unsigned n = g_counts->steps[g_slot].fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n % 8 == 0 && asked("shroud")) shroud();
     if (n % 24) return;
     char line[128];
     std::snprintf(line, sizeof line, "lab-reload gen %u: steps %u list %u fall %u", g_ctx->generation, n,
