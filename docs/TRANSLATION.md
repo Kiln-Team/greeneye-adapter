@@ -147,7 +147,7 @@ Without touching the game's code or data:
 - Kept items are saved per character
 - A voice line when you lock an item, and hot reload keeps what was learned
 
-## Find - Base Storage Search 1.2.28
+## Find - Base Storage Search 1.2.29
 
 `find`, in the game
 
@@ -161,6 +161,7 @@ Without touching the game's code or data:
 | Found items light up in chests, windows, crafting and on their icons | Hook on `ui.chestWindow`, `ui.drawImageColour`, `ui.itemIcon`, `ui.itemSlotDraw`. | Uses 4 functions of the game. |
 | Marks sit under the map mod's minimap, and the map mod can pin and borrow the search |  | Writes draw order. |
 | Knows your base, what is in every chest and what you have unlocked |  | Uses 3 functions of the game. |
+| In a fight and outside your bases the shortcut stays the game's, with a short line on screen |  | Uses 1 function of the game. |
 
 ## Greeneye's Autoloot 1.5.0
 
@@ -245,7 +246,7 @@ Without touching the game's code or data:
 
 - The view from home is kept on disk; other mods can show the portals; settings in Kiln
 
-## The Worst Map Mod 1.5.0
+## The Worst Map Mod 1.5.1
 
 `unlock-map-markers`, in the game
 

@@ -2,7 +2,7 @@
  "format": 1,
  "id": "find",
  "name": "Find - Base Storage Search",
- "version": "1.2.28",
+ "version": "1.2.29",
  "side": "client",
  "writes": [
   {
@@ -319,6 +319,17 @@
    }
   },
   {
+   "what": "In a fight and outside your bases the shortcut stays the game's, with a short line on screen",
+   "side": "client",
+   "functions": [
+    {
+     "id": "items.writeComponentTick",
+     "how": "called"
+    }
+   ],
+   "kinds": {}
+  },
+  {
    "what": "Keys and controller chord, changeable in Kiln",
    "side": "client",
    "kinds": {
@@ -398,6 +409,10 @@
   }
  ],
  "calls": [
+  {
+   "id": "items.writeComponentTick",
+   "side": "client"
+  },
   {
    "id": "render.createInstance",
    "side": "client"

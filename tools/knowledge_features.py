@@ -197,7 +197,7 @@ MODS = [
         5: ["ui.dispatchCommand"], 6: ["ui.dispatchCommand"], 7: ["ui.dispatchCommand"], 8: ["ui.dispatchCommand"],
         23: ["chat.chatLogAdd"], 30: ["items.quickStack"],
     }),
-    Mod("find-enshrouded", "../ref-new/find-enshrouded-1.2.28/mod.json", short="find", features=[
+    Mod("find-enshrouded", "../ref-new/find-enshrouded-1.2.29/mod.json", short="find", features=[
         F("Finds the places and fields in the game it needs", "1-3", quiet=True),
         F("Knows the game's items, their pictures and the recipes you have", "6,21,36-38"),
         F("Shift+F opens a search box with suggestions, in your language", "4,7,15-18,44-46",
@@ -215,6 +215,8 @@ MODS = [
         F("Marks sit under the map mod's minimap, and the map mod can pin and borrow the search", "26,48",
           writes=["draw order"]),
         F("Knows your base, what is in every chest and what you have unlocked", "33-35", also=["world.*"]),
+        F("In a fight and outside your bases the shortcut stays the game's, with a short line on screen", "", side="client",
+          calls=["items.writeComponentTick"]),  # enemies.cpp:35: your own character's state
         F("Keys and controller chord, changeable in Kiln", "41,43,47,49", quiet=True),
     ], fns={
         30: ["render.instanceStage"],
@@ -317,7 +319,7 @@ MODS = [
         55: ["render.projectionDescription", "render.projectionMatrix"],
         62: ["render.renderScale", "render.mipSolver"],
     }),
-    Mod("worst-map-mod", "../ref-new/worst-map-mod-enshrouded-1.5.0/mod.json", short="worst-map", notes=[
+    Mod("worst-map-mod", "../ref-new/worst-map-mod-enshrouded-1.5.1/mod.json", short="worst-map", notes=[
         "It finds some of the places it patches by searching the game's code in memory. Where Kiln or the adapter has "
         "changed those bytes, it does not find the place and switches that feature off.",
     ], features=[
