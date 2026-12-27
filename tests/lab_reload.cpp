@@ -9,7 +9,8 @@
 //   nest     two threads for 20 s: one holds a lease nearly all the time and takes a second one inside it whenever the
 //            other thread is refused, which is while Kiln closes the mod for a reload
 //   look     ask Kiln for the service, call it and say what it answers
-//   shroud   say which kinds of Shroud the game takes for cleared, at every change (stays until the file is gone)
+//   shroud   say which kinds of Shroud the game takes for cleared, at every change (stays until the file is gone); there at
+//            the start, it also says when the game checks a save it read and when it makes a world's Shroud map
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -17,9 +18,13 @@
 #include <filesystem>
 #include <new>
 #include <string>
+#include <string_view>
 #include <thread>
 
+#include <windows.h>
+
 #include "game_functions/players.g.h"
+#include "game_functions/saves.g.h"
 #include "game_functions/world.g.h"
 #include "kiln_native.h"
 
@@ -104,6 +109,31 @@ void shroud() {
     say((line + " ]").c_str());
 }
 
+// Which save the game reads, and whether that is before or after it made the world's Shroud map.
+void* (*g_check)(void*) = nullptr;
+void (*g_made)(void*) = nullptr;
+void* OnCheck(void* bytes) {
+    void* header = g_check(bytes);
+    if (const kiln::NativeLease lease(g_ctx); lease && header) {
+        const auto* at = static_cast<const char*>(header);
+        uint32_t size = 0, table = 0;
+        std::memcpy(&size, at + 8, 4), std::memcpy(&table, at + 0x28, 4);
+        const char* what = "?";
+        if (uint64_t{table} + 0x28 < size && size < 1u << 30) {
+            const std::string_view names(at + 0x28 + table, size - table - 0x28);
+            what = names.find("world_metadata") != names.npos ? "a world" : "no world";
+        }
+        char line[128];
+        std::snprintf(line, sizeof line, "lab-reload save checked: %s, %u bytes, thread %lu", what, size, GetCurrentThreadId());
+        say(line);
+    }
+    return header;
+}
+void OnMade(void* map) {
+    if (const kiln::NativeLease lease(g_ctx); lease) say("lab-reload mapping made");
+    g_made(map);
+}
+
 // Started by one generation and ended by it: a copy of the DLL stays loaded, so a late thread runs on valid code.
 void nest() {
     using namespace std::chrono_literals;
@@ -180,6 +210,16 @@ extern "C" __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNative
                                      reinterpret_cast<void**>(&g_list), &list);
     const KilnResult b = FallCall::wrap(ctx->owner, nullptr, reinterpret_cast<void*>(&OnFall), reinterpret_cast<void**>(&g_fall), &fall);
     const KilnResult c = ctx->api->subscribe_tick(ctx->owner, KILN_TICK_PRE, &OnStep, nullptr, &step);
+    if (asked("shroud")) {
+        KilnHandle check = 0, made = 0;
+        const KilnResult e = table->wrap(ctx->owner, gf::saves::checkHeader::kStableId, nullptr, reinterpret_cast<void*>(&OnCheck),
+                                         reinterpret_cast<void**>(&g_check), &check);
+        const KilnResult f = gf::world::shroudCreate::call_update::wrap(ctx->owner, nullptr, reinterpret_cast<void*>(&OnMade),
+                                                                        reinterpret_cast<void**>(&g_made), &made);
+        char text[96];
+        std::snprintf(text, sizeof text, "lab-reload shroud: save check %d mapping %d", e, f);
+        say(text);
+    }
     g_service = {{sizeof(Service), ctx->generation}, &TellGeneration};
     const KilnResult d = asked("quiet") ? KILN_OK : ctx->api->register_service(ctx->owner, KilnStr{kService, std::strlen(kService)}, &g_service);
     char line[128];
