@@ -45,10 +45,9 @@
         "codeChanges": 1,
         "notFound": 1,
         "routes": {
-          "call site": 3,
           "function": 5,
           "hook chain": 3,
-          "named call": 19,
+          "named call": 22,
           "other DLL": 2
         },
         "status": "started",
@@ -58,10 +57,9 @@
         "codeChanges": 0,
         "notFound": 0,
         "routes": {
-          "call site": 4,
           "function": 10,
           "hook chain": 1,
-          "named call": 24,
+          "named call": 28,
           "other DLL": 2
         },
         "status": "started",
@@ -109,9 +107,8 @@
         "codeChanges": 0,
         "notFound": 1,
         "routes": {
-          "call site": 1,
           "function": 2,
-          "named call": 3,
+          "named call": 4,
           "other DLL": 2
         },
         "status": "started",
@@ -133,10 +130,9 @@
         "codeChanges": 7,
         "notFound": 2,
         "routes": {
-          "call site": 1,
           "function": 26,
           "hook chain": 3,
-          "named call": 21,
+          "named call": 22,
           "other DLL": 2,
           "own jump": 1
         },
@@ -184,10 +180,9 @@
         "codeChanges": 1,
         "notFound": 1,
         "routes": {
-          "call site": 3,
           "function": 5,
           "hook chain": 3,
-          "named call": 19,
+          "named call": 22,
           "other DLL": 2
         },
         "status": "started",
@@ -197,10 +192,9 @@
         "codeChanges": 0,
         "notFound": 0,
         "routes": {
-          "call site": 4,
           "function": 10,
           "hook chain": 1,
-          "named call": 24,
+          "named call": 28,
           "other DLL": 2
         },
         "status": "started",
@@ -248,9 +242,8 @@
         "codeChanges": 0,
         "notFound": 1,
         "routes": {
-          "call site": 1,
           "function": 2,
-          "named call": 3,
+          "named call": 4,
           "other DLL": 2
         },
         "status": "started",
@@ -272,10 +265,9 @@
         "codeChanges": 7,
         "notFound": 2,
         "routes": {
-          "call site": 1,
           "function": 26,
           "hook chain": 3,
-          "named call": 21,
+          "named call": 22,
           "other DLL": 2,
           "own jump": 1
         },
@@ -336,10 +328,9 @@
       "codeChanges": 1,
       "notFound": 1,
       "routes": {
-        "call site": 3,
         "function": 5,
         "hook chain": 3,
-        "named call": 19,
+        "named call": 22,
         "other DLL": 2
       },
       "status": "started",
@@ -349,10 +340,9 @@
       "codeChanges": 0,
       "notFound": 0,
       "routes": {
-        "call site": 4,
         "function": 10,
         "hook chain": 1,
-        "named call": 24,
+        "named call": 28,
         "other DLL": 2
       },
       "status": "started",
@@ -362,10 +352,9 @@
       "codeChanges": 3,
       "notFound": 2,
       "routes": {
-        "call site": 1,
         "function": 26,
         "hook chain": 3,
-        "named call": 20,
+        "named call": 21,
         "other DLL": 2,
         "own jump": 1
       },
@@ -407,9 +396,8 @@
       "codeChanges": 0,
       "notFound": 1,
       "routes": {
-        "call site": 1,
         "function": 2,
-        "named call": 3,
+        "named call": 4,
         "other DLL": 2
       },
       "status": "started",
@@ -431,10 +419,9 @@
       "codeChanges": 7,
       "notFound": 2,
       "routes": {
-        "call site": 1,
         "function": 26,
         "hook chain": 3,
-        "named call": 21,
+        "named call": 22,
         "other DLL": 2,
         "own jump": 1
       },
