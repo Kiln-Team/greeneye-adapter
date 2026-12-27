@@ -49,7 +49,7 @@ Some mods use invisible chat messages to talk to the server. The adapter asks Ki
 
 The adapter starts the mods in `<game>/greeneye/<mod>/` and those in Kiln's profile, by the same rules as kiln-greeneye. Its `native.json` says `"hosts": ["greeneye"]`, and Kiln 1.0 hands the mods to it for that. If Greeneye Loader has the mods already, the adapter says so and does nothing.
 
-`greeneye/hotreload.enable` in the game folder turns hot reload on; a file named `reload` in a mod's folder reloads it. After a hot reload Greeneye's Autoloot 1.4.2 collects nothing until the game is restarted: it takes its own earlier code change for a changed game. Going by its source, the same happens with Greeneye Loader.
+`greeneye/hotreload.enable` in the game folder turns hot reload on; a file named `reload` in a mod's folder reloads it. After a hot reload Greeneye's Autoloot 1.5.0 collects nothing until the game is restarted: it takes its own earlier code change for a changed game. Going by its source, the same happens with Greeneye Loader.
 
 ## The report
 

@@ -2,12 +2,16 @@
  "format": 1,
  "id": "deshrouded",
  "name": "Deshrouded",
- "version": "1.0.7",
+ "version": "1.1.0",
  "side": "both",
  "writes": [
   {
    "name": "fog",
    "side": "client"
+  },
+  {
+   "name": "the Shroud",
+   "side": "both"
   },
   {
    "name": "key hints",
@@ -145,6 +149,32 @@
     "fog"
    ],
    "own": "Kiln's fog fields don't fade by distance from the camera as this does, and the clouds have no field"
+  },
+  {
+   "what": "The Shroud of a destroyed root stays gone, its own patch or the whole area round it",
+   "side": "both",
+   "functions": [
+    {
+     "id": "build.voxelWorldUpdate",
+     "how": "hooked"
+    }
+   ],
+   "kinds": {},
+   "writes": [
+    "the Shroud"
+   ],
+   "own": "Kiln has no call that clears the Shroud for good"
+  },
+  {
+   "what": "No Shroud at all also hides the text under the timer and silences the Shroud's sounds",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.playSound",
+     "how": "called"
+    }
+   ],
+   "kinds": {}
   },
   {
    "what": "Shares its Shroud settings with the map mod",
@@ -409,6 +439,10 @@
   },
   {
    "id": "ui.nineSlice",
+   "side": "client"
+  },
+  {
+   "id": "ui.playSound",
    "side": "client"
   },
   {

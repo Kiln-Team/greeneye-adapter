@@ -27,11 +27,11 @@ These places were counted when the 11 mods with a part in the player's game star
 
 | What becomes of a place a mod hooks or redirects | Places |
 |---|---|
-| A Kiln hook on a function Kiln knows by name | 118 |
+| A Kiln hook on a function Kiln knows by name | 119 |
 | A Kiln wrapper on one call that Kiln has a name for | 139 |
-| A Kiln hook on an address Kiln has no name for | 7 |
+| A Kiln hook on an address Kiln has no name for | 9 |
 | A Kiln hook in another DLL, such as the one for controllers | 16 |
-| The call leads to the mod, as with Greeneye Loader, noted with Kiln | 4 |
+| The call leads to the mod, as with Greeneye Loader, noted with Kiln | 21 |
 | Greeneye's own jump where Kiln can't hook, noted with Kiln | 1 |
 
 The adapter cannot track every Windows function a mod looks up at runtime. Code changes made through those functions may be missing from the report.
@@ -88,7 +88,7 @@ Without touching the game's code or data:
 
 - Asks a saved server for its name before joining
 
-## Deshrouded 1.0.7
+## Deshrouded 1.1.0
 
 `deshrouded`, in the game and on the server
 
@@ -99,6 +99,8 @@ Without touching the game's code or data:
 | Knows whether the world runs on this computer or on a server, and asks the host what it may do | Hook on `world.serverCursorSystem`. |  |
 | The Shroud timer hides while it is full, and a full timer shows the infinity sign | Takes over calls of `ui.hudShroudTimer`. Hook on `ui.nativeTextLine`. |  |
 | Thins the Shroud's fog, its white walls and the clouds round Shroud Roots | Takes over calls of `render.instanceStage`. | Writes fog. Uses 1 function of the game. Kiln's fog fields don't fade by distance from the camera as this does, and the clouds have no field. Kiln's registry shows it as `fog.barrier.dangerous`, `fog.barrier.deadly`. |
+| The Shroud of a destroyed root stays gone, its own patch or the whole area round it | Hook on `build.voxelWorldUpdate`. | Writes the Shroud. Kiln has no call that clears the Shroud for good. |
+| No Shroud at all also hides the text under the timer and silences the Shroud's sounds |  | Uses 1 function of the game. |
 | A menu in the game's look, opened with a key, that keeps the mouse and keys | Hook on `ui.playStateUi`. | Writes key hints. Uses 17 functions of the game. |
 
 Without touching the game's code or data:
@@ -159,7 +161,7 @@ Without touching the game's code or data:
 | Marks sit under the map mod's minimap, and the map mod can pin and borrow the search |  | Writes draw order. |
 | Knows your base, what is in every chest and what you have unlocked |  | Uses 3 functions of the game. |
 
-## Greeneye's Autoloot 1.4.2
+## Greeneye's Autoloot 1.5.0
 
 `auto-loot`, in the game and on the server
 
@@ -175,6 +177,7 @@ Without touching the game's code or data:
 | Marks items and shows the shortcut to change the list | Hook on `ui.actionHint`, `ui.actionHints`, `ui.drawImageColour`, `ui.itemSlotDraw`. |  |
 | The mouse does not turn the camera while the window is open |  | Writes mouse speed. Kiln has no field for the mouse speed. |
 | A ring shows the pickup radius on the ground |  | Uses 6 functions of the game. |
+| The loot window says why something was left |  | Uses 1 function of the game. |
 
 ## HD Map and Minimap 1.3.2
 
@@ -237,7 +240,7 @@ Without touching the game's code or data:
 
 - The view from home is kept on disk; other mods can show the portals; settings in Kiln
 
-## The Worst Map Mod 1.4.9
+## The Worst Map Mod 1.5.0
 
 `unlock-map-markers`, in the game
 

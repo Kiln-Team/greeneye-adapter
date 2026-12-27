@@ -127,7 +127,7 @@ MODS = [
         F("Its words in your language; it sees when the game's error window opens", "33-36"),
         F("Asks a saved server for its name before joining", "39-40"),
     ]),
-    Mod("deshrouded", "deshrouded-enshrouded/mod.json", short="deshrouded", features=[
+    Mod("deshrouded", "../ref-new/deshrouded-enshrouded-1.1.0/mod.json", short="deshrouded", features=[
         F("Starts on the game and on a server and can reload while the game runs", "1,3,34", quiet=True),
         F("Settings, keys and an on/off switch in the mod's file and in Kiln", "2,22,35", quiet=True),
         F("Unlimited time in the Shroud", "4", fields=[("playerState.rules.shroudFreeze", "same as")]),
@@ -138,6 +138,10 @@ MODS = [
           fields=[("fog.barrier.dangerous", "writes in place"), ("fog.barrier.deadly", "writes in place")], writes=["fog"],
           own="Kiln's fog fields don't fade by distance from the camera as this does, and the clouds have no field",
           also=["vfx.*"], field_rows="14"),
+        F("The Shroud of a destroyed root stays gone, its own patch or the whole area round it", "", hooks=["build.voxelWorldUpdate"],
+          writes=["the Shroud"], own="Kiln has no call that clears the Shroud for good"),  # cleared.h, areas.h
+        F("No Shroud at all also hides the text under the timer and silences the Shroud's sounds", "", side="client",
+          calls=["ui.playSound"]),  # quiet.h
         F("Shares its Shroud settings with the map mod", "18-19"),
         F("A menu in the game's look, opened with a key, that keeps the mouse and keys", "20-21,23-32", writes=["key hints"], also=["ui.*"]),
         F("An extra of its own", "33", quiet=True),
@@ -209,7 +213,7 @@ MODS = [
     ], fns={
         30: ["render.instanceStage"],
     }),
-    Mod("greeneyes-autoloot-enshrouded", "../ref-new/greeneyes-autoloot-enshrouded-1.4.2/mod.json", short="autoloot", features=[
+    Mod("greeneyes-autoloot-enshrouded", "../ref-new/greeneyes-autoloot-enshrouded-1.5.0/mod.json", short="autoloot", features=[
         F("Finds the places, fields and tables in the game it needs", "1-3", quiet=True),
         F("Loots corpses, chests, plants and objects around you by itself", "4,10-16",
           also=["world.entity*", "items.*"], calls=["items.componentMapFind"]),  # ecs.cpp:17-18
@@ -231,6 +235,7 @@ MODS = [
           own="Kiln has no field for the mouse speed"),
         F("A ring shows the pickup radius on the ground", "33-34", also=["vfx.*", "world.physicsRay"],
           calls=["vfx.setTransform"]),  # nativeflame.h:126
+        F("The loot window says why something was left", "", side="client", calls=["ui.frameEnd"]),  # why.cpp
         F("Settings, lists and keys in the mod's file and in Kiln", "40-45", quiet=True),
         F("Hot reload keeps the changed numbers and hooks straight", "46", quiet=True),
     ], fns={
@@ -296,7 +301,7 @@ MODS = [
         55: ["render.projectionDescription", "render.projectionMatrix"],
         62: ["render.renderScale", "render.mipSolver"],
     }),
-    Mod("worst-map-mod", "../mods/x/The-Worst-Map-Mod-1.4.9/greeneye/unlock-map-markers/mod.json", short="worst-map", notes=[
+    Mod("worst-map-mod", "../ref-new/worst-map-mod-enshrouded-1.5.0/mod.json", short="worst-map", notes=[
         "It finds some of the places it patches by searching the game's code in memory. Where Kiln or the adapter has "
         "changed those bytes, it does not find the place and switches that feature off.",
     ], features=[
