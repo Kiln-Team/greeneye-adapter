@@ -28,10 +28,10 @@ These places were counted when the 12 mods with a part in the player's game star
 | What becomes of a place a mod hooks or redirects | Places |
 |---|---|
 | A Kiln hook on a function Kiln knows by name | 119 |
-| A Kiln wrapper on one call that Kiln has a name for | 154 |
+| A Kiln wrapper on one call that Kiln has a name for | 163 |
 | A Kiln hook on an address Kiln has no name for | 9 |
 | A Kiln hook in another DLL, such as the one for controllers | 16 |
-| The call leads to the mod, as with Greeneye Loader, noted with Kiln | 9 |
+| The call leads to the mod, as with Greeneye Loader, noted with Kiln | 0 |
 | Greeneye's own jump where Kiln can't hook, noted with Kiln | 1 |
 
 The adapter cannot track every Windows function a mod looks up at runtime. Code changes made through those functions may be missing from the report.
