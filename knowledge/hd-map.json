@@ -2,7 +2,7 @@
  "format": 1,
  "id": "hd-map",
  "name": "HD Map and Minimap",
- "version": "1.3.2",
+ "version": "1.3.5",
  "side": "client",
  "writes": [],
  "features": [
@@ -13,6 +13,125 @@
     "kiln": 3,
     "save": 1
    }
+  },
+  {
+   "what": "Draws the World Map with The Worst Map Mod's own code, so without that mod it uses the same places in the game",
+   "side": "client",
+   "functions": [
+    {
+     "id": "chat.chatLogAdd",
+     "how": "hooked"
+    },
+    {
+     "id": "markers.mapIconDraw",
+     "how": "hooked"
+    },
+    {
+     "id": "markers.mapName",
+     "how": "hooked"
+    },
+    {
+     "id": "markers.mapPinDraw",
+     "how": "hooked"
+    },
+    {
+     "id": "markers.mapPlateDraw",
+     "how": "hooked"
+    },
+    {
+     "id": "markers.mapPlayers",
+     "how": "hooked"
+    },
+    {
+     "id": "markers.typeRecord",
+     "how": "hooked"
+    },
+    {
+     "id": "pins.create",
+     "how": "hooked"
+    },
+    {
+     "id": "pins.remove",
+     "how": "hooked"
+    },
+    {
+     "id": "render.brickFocus",
+     "how": "hooked"
+    },
+    {
+     "id": "render.passRecord",
+     "how": "hooked"
+    },
+    {
+     "id": "render.pipelineShaderCreate",
+     "how": "hooked"
+    },
+    {
+     "id": "render.sceneMesher",
+     "how": "hooked"
+    },
+    {
+     "id": "render.sceneTick",
+     "how": "hooked"
+    },
+    {
+     "id": "render.shaderModuleCreate",
+     "how": "hooked"
+    },
+    {
+     "id": "render.veinProcess",
+     "how": "hooked"
+    },
+    {
+     "id": "render.viewDestroy",
+     "how": "hooked"
+    },
+    {
+     "id": "rules.fogDiscover",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.actionHint",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.actionHints",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.mapFilterMenu",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.mapInput",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.mapMarkerMenu",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.mapRebuildMarkers",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.menuButton",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.menuWindow",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.playStateUi",
+     "how": "hooked"
+    },
+    {
+     "id": "ui.registryDestroy",
+     "how": "hooked"
+    }
+   ],
+   "kinds": {}
   },
   {
    "what": "Steps aside when The Worst Map Mod is installed and shares its settings",

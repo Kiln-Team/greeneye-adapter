@@ -242,8 +242,17 @@ MODS = [
         9: ["items.lootSourceInventory"],  # arealoot.cpp:2862
         21: ["ui.dispatchCommand"], 22: ["net.serverReceive"], 23: ["chat.chatLogAdd"], 28: ["ui.dispatchCommand"],
     }),
-    Mod("hd-map-addon", "worst-map-mod-enshrouded/hd/mod.json", short="hd-map", features=[
+    Mod("hd-map-addon", "../ref-new/hd-map-1.3.5/mod.json", short="hd-map", features=[
         F("Sharper map pictures, switched in Kiln", "1-4"),
+        F("Draws the World Map with The Worst Map Mod's own code, so without that mod it uses the same places in the game", "",
+          side="client",  # hd-map.dll is the map mod's source with UMM_HD_ONLY; the list is from the rehearsal
+          hooks=["chat.chatLogAdd", "markers.mapIconDraw", "markers.mapName", "markers.mapPinDraw",
+                 "markers.mapPlateDraw", "markers.mapPlayers", "markers.typeRecord", "pins.create",
+                 "pins.remove", "render.brickFocus", "render.passRecord", "render.pipelineShaderCreate",
+                 "render.sceneMesher", "render.sceneTick", "render.shaderModuleCreate", "render.veinProcess",
+                 "render.viewDestroy", "rules.fogDiscover", "ui.actionHint", "ui.actionHints",
+                 "ui.mapFilterMenu", "ui.mapInput", "ui.mapMarkerMenu", "ui.mapRebuildMarkers", "ui.menuButton",
+                 "ui.menuWindow", "ui.playStateUi", "ui.registryDestroy"]),
         F("Steps aside when The Worst Map Mod is installed and shares its settings", "5-6"),
     ]),
     Mod("hollow-halls-progression", "hollow-halls-progression-enshrouded/mod.json", short="hollow-halls", features=[

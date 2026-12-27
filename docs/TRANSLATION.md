@@ -23,7 +23,7 @@ This table counts entries in the original audit. One entry may cover several pla
 
 30 more entries are left out: not the game's own code or data in a released mod, but 12 between two mods or to Windows and Steam, 9 that say how others are done or do them a second way, 6 for developers' builds, 3 about the mod's own things.
 
-These places were counted when the 11 mods with a part in the player's game started together over the game's own file, without the game running:
+These places were counted when the 12 mods with a part in the player's game started together over the game's own file, without the game running:
 
 | What becomes of a place a mod hooks or redirects | Places |
 |---|---|
@@ -179,9 +179,13 @@ Without touching the game's code or data:
 | A ring shows the pickup radius on the ground |  | Uses 6 functions of the game. |
 | The loot window says why something was left |  | Uses 1 function of the game. |
 
-## HD Map and Minimap 1.3.2
+## HD Map and Minimap 1.3.5
 
 `hd-map`, in the game
+
+| What it does | Its code in the game | What it does to the game itself |
+|---|---|---|
+| Draws the World Map with The Worst Map Mod's own code, so without that mod it uses the same places in the game | Hook on `chat.chatLogAdd`, `markers.mapIconDraw`, `markers.mapName`, `markers.mapPinDraw`, `markers.mapPlateDraw`, `markers.mapPlayers`, `markers.typeRecord`, `pins.create`, `pins.remove`, `render.brickFocus`, `render.passRecord`, `render.pipelineShaderCreate`, `render.sceneMesher`, `render.sceneTick`, `render.shaderModuleCreate`, `render.veinProcess`, `render.viewDestroy`, `rules.fogDiscover`, `ui.actionHint`, `ui.actionHints`, `ui.mapFilterMenu`, `ui.mapInput`, `ui.mapMarkerMenu`, `ui.mapRebuildMarkers`, `ui.menuButton`, `ui.menuWindow`, `ui.playStateUi`, `ui.registryDestroy`. |  |
 
 Without touching the game's code or data:
 
