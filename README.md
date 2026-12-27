@@ -2,7 +2,7 @@
 
 ![Greeneye Adapter: Greeneye's mods, on Kiln. An old stone arch with glowing seams holds a large green eye.](art/banner_1920x480.png)
 
-**Runs [Greeneye's mods](https://github.com/Greeneye0) for Enshrouded on [Kiln](https://github.com/frostdev-ops/kiln), exactly as they are.** The same downloads and the same DLLs. The adapter connects them to Kiln's hooks and registries, so they and your Kiln mods can change the same part of the game side by side.
+**Runs [Greeneye's mods](https://github.com/Greeneye0) for Enshrouded on [Kiln](https://github.com/Kiln-Team/kiln), exactly as they are.** The same downloads and the same DLLs. The adapter connects them to Kiln's hooks and registries, so they and your Kiln mods can change the same part of the game side by side.
 
 [How it works](docs/how-it-works.md) · [What each mod does](docs/TRANSLATION.md) · [Building](docs/building.md) · [Changes](CHANGELOG.md) · [Get Kiln](https://frostdev.io/kiln) · [Kiln Discord](https://discord.gg/7pjr8SMTfU)
 
@@ -50,4 +50,4 @@ Please [tell us here](https://github.com/Kiln-Team/greeneye-adapter/issues) firs
 
 ## Credits
 
-The mods and Greeneye Loader are made by **[Greeneye](https://github.com/Greeneye0)**. The part of the adapter that speaks the loader's interface is ported from [Greeneye Loader](https://github.com/Greeneye0/greeneye-loader-enshrouded) (MIT, [license](licenses/GreeneyeLoader-LICENSE.txt)). The rest comes from [Kiln](https://github.com/frostdev-ops/kiln) and is [MIT](LICENSE) too. Other software in it: [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+The mods and Greeneye Loader are made by **[Greeneye](https://github.com/Greeneye0)**. The part of the adapter that speaks the loader's interface is ported from [Greeneye Loader](https://github.com/Greeneye0/greeneye-loader-enshrouded) (MIT, [license](licenses/GreeneyeLoader-LICENSE.txt)). The rest comes from [Kiln](https://github.com/Kiln-Team/kiln) and is [MIT](LICENSE) too. Other software in it: [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
