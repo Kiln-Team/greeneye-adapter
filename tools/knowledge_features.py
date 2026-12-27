@@ -19,10 +19,10 @@ A feature with a row that writes the game's data names what it writes. FNS gives
 
 class F:
     def __init__(self, what, rows, fields=(), writes=(), own="", also=(), field_rows="", quiet=False,
-                 calls=(), hooks=(), side=None):
+                 calls=(), hooks=(), redirects=(), side=None):
         self.what, self.rows, self.fields, self.writes, self.own = what, rows, list(fields), list(writes), own
         self.quiet = quiet
-        self.calls, self.hooks, self.side = calls, hooks, side
+        self.calls, self.hooks, self.redirects, self.side = calls, hooks, redirects, side
         self.also, self.field_rows = list(also), field_rows
 
 
@@ -138,10 +138,14 @@ MODS = [
           fields=[("fog.barrier.dangerous", "writes in place"), ("fog.barrier.deadly", "writes in place")], writes=["fog"],
           own="Kiln's fog fields don't fade by distance from the camera as this does, and the clouds have no field",
           also=["vfx.*"], field_rows="14"),
-        F("The Shroud of a destroyed root stays gone, its own patch or the whole area round it", "", hooks=["build.voxelWorldUpdate"],
-          writes=["the Shroud"], own="Kiln has no call that clears the Shroud for good"),  # cleared.h, areas.h
+        F("The Shroud of a destroyed root stays gone, its own patch or the whole area round it", "",
+          hooks=["build.voxelWorldUpdate", "saves.checkHeader", "saves.start"], calls=["world.shroudSet", "quests.playerHas"],
+          redirects=["world.shroudUpdate", "world.shroudSet", "build.tilePoll"], writes=["the Shroud"],
+          own="Kiln's ShroudPatches keeps one root's own patch clear, not the whole area round it"),  # cleared.h, areas.h
+        F("The World Map and the minimap show the cleared areas without Shroud", "", side="client",
+          redirects=["ui.mapPicture", "ui.mapPictureCopy"]),  # map_draw.h
         F("No Shroud at all also hides the text under the timer and silences the Shroud's sounds", "", side="client",
-          calls=["ui.playSound"]),  # quiet.h
+          redirects=["ui.hudShroudMessage", "ui.playSound", "ui.playSoundPaused"]),  # quiet.h
         F("Shares its Shroud settings with the map mod", "18-19"),
         F("A menu in the game's look, opened with a key, that keeps the mouse and keys", "20-21,23-32", writes=["key hints"], also=["ui.*"]),
         F("An extra of its own", "33", quiet=True),
@@ -235,7 +239,8 @@ MODS = [
           own="Kiln has no field for the mouse speed"),
         F("A ring shows the pickup radius on the ground", "33-34", also=["vfx.*", "world.physicsRay"],
           calls=["vfx.setTransform"]),  # nativeflame.h:126
-        F("The loot window says why something was left", "", side="client", calls=["ui.frameEnd"]),  # why.cpp
+        F("The loot window says why something was left", "", side="client", calls=["ui.frameEnd"],
+          redirects=["ui.itemView", "ui.frameEnd"]),  # why.cpp
         F("Settings, lists and keys in the mod's file and in Kiln", "40-45", quiet=True),
         F("Hot reload keeps the changed numbers and hooks straight", "46", quiet=True),
     ], fns={

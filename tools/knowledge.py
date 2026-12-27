@@ -242,7 +242,7 @@ class Maker:
                         call_sides.setdefault(name, set()).add(eff)
                 if how and not found:
                     unnamed[row["kind"]] = unnamed.get(row["kind"], 0) + 1
-            if f.quiet and (GAME_KINDS & set(kinds) or f.calls or f.hooks):
+            if f.quiet and (GAME_KINDS & set(kinds) or f.calls or f.hooks or f.redirects):
                 fail(f"{where}: '{f.what}' is quiet and touches the game")
             if kinds.get("state-write") and not f.writes:
                 fail(f"{where}: '{f.what}' does not say what it writes")
@@ -265,6 +265,8 @@ class Maker:
                 functions[name, "called"] = None
             for name in f.hooks:
                 functions[self.known_function(name, where), "hooked"] = None
+            for name in f.redirects:
+                functions[self.known_function(name, where), FUNCTION_KINDS["redirect"]] = None
             if shared:
                 entry["shared"] = True
             if functions:

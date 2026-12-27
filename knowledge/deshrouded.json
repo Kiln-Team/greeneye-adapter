@@ -155,23 +155,74 @@
    "side": "both",
    "functions": [
     {
+     "id": "build.tilePoll",
+     "how": "one call redirected"
+    },
+    {
      "id": "build.voxelWorldUpdate",
      "how": "hooked"
+    },
+    {
+     "id": "quests.playerHas",
+     "how": "called"
+    },
+    {
+     "id": "saves.checkHeader",
+     "how": "hooked"
+    },
+    {
+     "id": "saves.start",
+     "how": "hooked"
+    },
+    {
+     "id": "world.shroudSet",
+     "how": "called"
+    },
+    {
+     "id": "world.shroudSet",
+     "how": "one call redirected"
+    },
+    {
+     "id": "world.shroudUpdate",
+     "how": "one call redirected"
     }
    ],
    "kinds": {},
    "writes": [
     "the Shroud"
    ],
-   "own": "Kiln has no call that clears the Shroud for good"
+   "own": "Kiln's ShroudPatches keeps one root's own patch clear, not the whole area round it"
+  },
+  {
+   "what": "The World Map and the minimap show the cleared areas without Shroud",
+   "side": "client",
+   "functions": [
+    {
+     "id": "ui.mapPicture",
+     "how": "one call redirected"
+    },
+    {
+     "id": "ui.mapPictureCopy",
+     "how": "one call redirected"
+    }
+   ],
+   "kinds": {}
   },
   {
    "what": "No Shroud at all also hides the text under the timer and silences the Shroud's sounds",
    "side": "client",
    "functions": [
     {
+     "id": "ui.hudShroudMessage",
+     "how": "one call redirected"
+    },
+    {
      "id": "ui.playSound",
-     "how": "called"
+     "how": "one call redirected"
+    },
+    {
+     "id": "ui.playSoundPaused",
+     "how": "one call redirected"
     }
    ],
    "kinds": {}
@@ -382,6 +433,10 @@
  ],
  "calls": [
   {
+   "id": "quests.playerHas",
+   "side": "both"
+  },
+  {
    "id": "skills.uiLayerBegin",
    "side": "client"
   },
@@ -442,10 +497,6 @@
    "side": "client"
   },
   {
-   "id": "ui.playSound",
-   "side": "client"
-  },
-  {
    "id": "ui.slider",
    "side": "client"
   },
@@ -460,6 +511,10 @@
   {
    "id": "vfx.destroyInstance",
    "side": "client"
+  },
+  {
+   "id": "world.shroudSet",
+   "side": "both"
   }
  ]
 }

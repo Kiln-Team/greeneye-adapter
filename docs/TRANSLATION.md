@@ -99,8 +99,9 @@ Without touching the game's code or data:
 | Knows whether the world runs on this computer or on a server, and asks the host what it may do | Hook on `world.serverCursorSystem`. |  |
 | The Shroud timer hides while it is full, and a full timer shows the infinity sign | Takes over calls of `ui.hudShroudTimer`. Hook on `ui.nativeTextLine`. |  |
 | Thins the Shroud's fog, its white walls and the clouds round Shroud Roots | Takes over calls of `render.instanceStage`. | Writes fog. Uses 1 function of the game. Kiln's fog fields don't fade by distance from the camera as this does, and the clouds have no field. Kiln's registry shows it as `fog.barrier.dangerous`, `fog.barrier.deadly`. |
-| The Shroud of a destroyed root stays gone, its own patch or the whole area round it | Hook on `build.voxelWorldUpdate`. | Writes the Shroud. Kiln has no call that clears the Shroud for good. |
-| No Shroud at all also hides the text under the timer and silences the Shroud's sounds |  | Uses 1 function of the game. |
+| The Shroud of a destroyed root stays gone, its own patch or the whole area round it | Takes over calls of `build.tilePoll`, `world.shroudSet`, `world.shroudUpdate`. Hook on `build.voxelWorldUpdate`, `saves.checkHeader`, `saves.start`. | Writes the Shroud. Uses 2 functions of the game. Kiln's ShroudPatches keeps one root's own patch clear, not the whole area round it. |
+| The World Map and the minimap show the cleared areas without Shroud | Takes over calls of `ui.mapPictureCopy`, `ui.mapPicture`. |  |
+| No Shroud at all also hides the text under the timer and silences the Shroud's sounds | Takes over calls of `ui.hudShroudMessage`, `ui.playSoundPaused`, `ui.playSound`. |  |
 | A menu in the game's look, opened with a key, that keeps the mouse and keys | Hook on `ui.playStateUi`. | Writes key hints. Uses 17 functions of the game. |
 
 Without touching the game's code or data:
@@ -177,7 +178,7 @@ Without touching the game's code or data:
 | Marks items and shows the shortcut to change the list | Hook on `ui.actionHint`, `ui.actionHints`, `ui.drawImageColour`, `ui.itemSlotDraw`. |  |
 | The mouse does not turn the camera while the window is open |  | Writes mouse speed. Kiln has no field for the mouse speed. |
 | A ring shows the pickup radius on the ground |  | Uses 6 functions of the game. |
-| The loot window says why something was left |  | Uses 1 function of the game. |
+| The loot window says why something was left | Takes over calls of `ui.frameEnd`, `ui.itemView`. | Uses 1 function of the game. |
 
 ## HD Map and Minimap 1.3.5
 

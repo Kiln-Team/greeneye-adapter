@@ -364,6 +364,14 @@
     {
      "id": "ui.frameEnd",
      "how": "called"
+    },
+    {
+     "id": "ui.frameEnd",
+     "how": "one call redirected"
+    },
+    {
+     "id": "ui.itemView",
+     "how": "one call redirected"
     }
    ],
    "kinds": {}
