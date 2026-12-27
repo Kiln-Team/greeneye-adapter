@@ -46,7 +46,7 @@ Which versions were checked, and what every feature does in the game: [docs/TRAN
 
 ## Something doesn't work?
 
-Please [tell us here](https://github.com/frostdev-ops/greeneye-adapter/issues) first, not Greeneye. If the same mod works with Greeneye Loader, the fault is ours.
+Please [tell us here](https://github.com/Kiln-Team/greeneye-adapter/issues) first, not Greeneye. If the same mod works with Greeneye Loader, the fault is ours.
 
 ## Credits
 
