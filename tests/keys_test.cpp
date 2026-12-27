@@ -222,6 +222,8 @@ struct LoadedMod {
     bool (*subclass)(HWND, bool) = nullptr;
     bool (*restore_if_top)(HWND, bool) = nullptr;
     void (*force_restore)(HWND, bool) = nullptr;
+    int (*chain_join)(HWND) = nullptr;
+    bool (*chain_leave)(HWND) = nullptr;
     HHOOK (*install_hook)(int, DWORD, bool) = nullptr;
     HHOOK (*set_hook_raw)(int, HOOKPROC, HINSTANCE, DWORD, bool) = nullptr;
     BOOL (*unhook)(HHOOK) = nullptr;
@@ -239,7 +241,7 @@ struct LoadedMod {
             !sym("mod_keyboard_state", keyboard_state) || !sym("mod_set_long_w", set_long_w) ||
             !sym("mod_set_long_a", set_long_a) || !sym("mod_get_long_w", get_long_w) || !sym("mod_get_long_a", get_long_a) ||
             !sym("mod_subclass", subclass) || !sym("mod_restore_if_top", restore_if_top) ||
-            !sym("mod_force_restore", force_restore) || !sym("mod_install_hook", install_hook) ||
+            !sym("mod_force_restore", force_restore) || !sym("mod_chain_join", chain_join) || !sym("mod_chain_leave", chain_leave) || !sym("mod_install_hook", install_hook) ||
             !sym("mod_set_hook_raw", set_hook_raw) || !sym("mod_unhook", unhook))
             return false;
         static uint8_t* (*f)(const char*, void*) = [](const char*, void*) -> uint8_t* { return nullptr; };
@@ -1571,6 +1573,56 @@ static void test_wndproc_loops(LoadedMod& modA, LoadedMod& modB) {
     DestroyWindow(hwnd);
 }
 
+// ---- Mods that ask whether they are still in the chain -------------------------------------------
+
+static void test_wndproc_asking(LoadedMod& modA, LoadedMod& modB) {
+    set_kiln_state(false, false);
+    ModConfig cA{1, &g_log}, cB{2, &g_log};
+    modA.config(&cA);
+    modB.config(&cB);
+    auto wheel_goes_to = [](HWND hwnd, std::initializer_list<int> who) {
+        g_log.clear();
+        SendMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
+        bool same = g_log.count == static_cast<int>(who.size());
+        int i = 0;
+        for (int w : who) same = same && g_log.events[i++].who == w;
+        if (!same) std::printf("  the wheel reached %d procedures, expected %zu\n", g_log.count, who.size());
+        return same;
+    };
+
+    // A cannot leave from behind B and stays in. Its next join finds itself there and installs nothing.
+    HWND hwnd = make_window_w();
+    check(modA.chain_join(hwnd) == 1 && modB.chain_join(hwnd) == 1, "asking: A, then B");
+    check(!modA.chain_leave(hwnd), "asking: A is behind B and stays in");
+    check(modA.chain_join(hwnd) == 2, "asking: A finds itself still in");
+    check(wheel_goes_to(hwnd, {2, 1, kBaseId}), "asking: B, A and the game get the wheel once");
+    set_kiln_state(true, true);
+    check(modA.chain_join(hwnd) == 2, "asking: the question gets through while Kiln has the input");
+    check(wheel_goes_to(hwnd, {kBaseId}), "asking: Captured skips both");
+    set_kiln_state(false, false);
+    check(modB.chain_leave(hwnd) && modA.chain_leave(hwnd), "asking: both leave");
+    check(wheel_goes_to(hwnd, {kBaseId}), "asking: only the game is left");
+
+    // B, an older mod, puts back what it once found and drops A with that. A notices and joins anew.
+    bool all = true;
+    for (int i = 0; i < 300; ++i) {
+        all = all && modB.subclass(hwnd, false) && modA.chain_join(hwnd) == 1;
+        modB.force_restore(hwnd, false);
+        all = all && modA.chain_join(hwnd) == 1 && modA.chain_join(hwnd) == 2 && modA.chain_leave(hwnd);
+    }
+    check(all, "asking: 300 times dropped and back in");
+    check(modA.chain_join(hwnd) == 1 && wheel_goes_to(hwnd, {1, kBaseId}), "asking: A and the game get the wheel once");
+    set_kiln_state(true, true);
+    check(wheel_goes_to(hwnd, {kBaseId}), "asking: and A is still filtered");
+    set_kiln_state(false, false);
+
+    // Kiln on top of A.
+    g_kiln_below = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&KilnWndProc)));
+    check(!modA.chain_leave(hwnd) && modA.chain_join(hwnd) == 2, "asking: below Kiln A stays in and knows it");
+    check(wheel_goes_to(hwnd, {kKilnId, 1, kBaseId}), "asking: Kiln, A and the game get the wheel once");
+    DestroyWindow(hwnd);
+}
+
 // ---- Test 9: Exceptions, GetLastError, Unwatched mod (64+), Record notes -----------------------
 
 static void test_safety_and_records(LoadedMod& modA, LoadedMod& modB, LoadedMod& modUnwatched) {
@@ -1683,6 +1735,7 @@ int main() {
     test_press_twins(modA);
     test_install_while_held(modA);
     test_wndproc_loops(modA, modB);
+    test_wndproc_asking(modA, modB);
     test_safety_and_records(modA, modB, modUnwatched);
 
     std::printf("keys_test: %d passed, %d failed\n", passed, failed);

@@ -89,6 +89,25 @@ static LRESULT CALLBACK ModCallHook(int code, WPARAM wp, LPARAM lp) {
     return CallNextHookEx(nullptr, code, wp, lp);
 }
 
+// How Greeneye's newer mods share the game's window (window_chain.h, Deshrouded 1.1.0 and Find 1.2.28): a mod that is
+// behind another one stays in, and before it joins again it asks down the chain whether its procedure still gets messages.
+static WNDPROC g_chain_next = nullptr;
+static HWND g_chain_window = nullptr;
+constexpr LRESULT kChainHere = 0x47524e45;
+
+static UINT chain_question() {
+    static const UINT m = RegisterWindowMessageW(L"keys_test.chain");
+    return m;
+}
+
+static LRESULT CALLBACK ChainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == chain_question() && wp == reinterpret_cast<WPARAM>(&g_chain_next)) return kChainHere;
+    if (g_cfg.log) g_cfg.log->add(g_cfg.id, msg, wp, lp, 0);
+    return CallWindowProcW(g_chain_next, hwnd, msg, wp, lp);
+}
+
+static WNDPROC chain_front(HWND h) { return reinterpret_cast<WNDPROC>(GetWindowLongPtrW(h, GWLP_WNDPROC)); }
+
 extern "C" {
 
 __declspec(dllexport) void mod_config(const ModConfig* cfg) { g_cfg = cfg ? *cfg : ModConfig{}; }
@@ -128,6 +147,29 @@ __declspec(dllexport) bool mod_restore_if_top(HWND h, bool ansi) {
     if (cur != &ModWndProc) return false;
     if (ansi) SetWindowLongPtrA(h, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_prev));
     else SetWindowLongPtrW(h, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_prev));
+    return true;
+}
+
+// 1: installed, 2: it was still in, 0: failed.
+__declspec(dllexport) int mod_chain_join(HWND h) {
+    const WNDPROC front = chain_front(h);
+    if (g_chain_window == h) {
+        DWORD_PTR answer = 0;
+        if (front == &ChainProc) return 2;
+        if (!SendMessageTimeoutW(h, chain_question(), reinterpret_cast<WPARAM>(&g_chain_next), 0, SMTO_ABORTIFHUNG, 30, &answer)) return 0;
+        if (answer == static_cast<DWORD_PTR>(kChainHere)) return 2;
+    }
+    g_chain_next = front;
+    SetLastError(0);
+    if (!SetWindowLongPtrW(h, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&ChainProc)) && GetLastError()) return 0;
+    g_chain_window = h;
+    return 1;
+}
+
+__declspec(dllexport) bool mod_chain_leave(HWND h) {
+    if (chain_front(h) != &ChainProc) return false;
+    SetWindowLongPtrW(h, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_chain_next));
+    g_chain_window = nullptr;
     return true;
 }
 

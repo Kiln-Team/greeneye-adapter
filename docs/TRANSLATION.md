@@ -31,7 +31,7 @@ These places were counted when the 12 mods with a part in the player's game star
 | A Kiln wrapper on one call that Kiln has a name for | 154 |
 | A Kiln hook on an address Kiln has no name for | 9 |
 | A Kiln hook in another DLL, such as the one for controllers | 16 |
-| The call leads to the mod, as with Greeneye Loader, noted with Kiln | 6 |
+| The call leads to the mod, as with Greeneye Loader, noted with Kiln | 9 |
 | Greeneye's own jump where Kiln can't hook, noted with Kiln | 1 |
 
 The adapter cannot track every Windows function a mod looks up at runtime. Code changes made through those functions may be missing from the report.
@@ -71,7 +71,7 @@ Without touching the game's code or data:
 - Your hero shouts and the air roars
 - Tells the map mod you are gliding and keeps the flight through a reload
 
-## Continue 1.3.12
+## Continue 1.3.13
 
 `continue`, in the game
 
@@ -81,7 +81,7 @@ Without touching the game's code or data:
 | A CONTINUE tile on the Play Selection screen | Takes over calls of `ui.focusGroupBegin`, `ui.frameSetSize`, `ui.uiScopeOpen`. | Uses 6 functions of the game. |
 | Remembers the last server or world you played | Hook on `ui.pregameCommand`, `ui.startWorld`. |  |
 | Joins your last server, typing its saved password for you |  | Writes the menu's commands. Uses 3 functions of the game. The game's menu takes them no other way. The password is never in the adapter's log or report. |
-| Loads your last world |  | Writes the menu's commands. Kiln has no name for starting a world from the menu. |
+| Loads your last world, hosted for the same people as before |  | Writes the menu's commands and the game's Session Mode setting. Kiln's Client.Sessions starts a world too, but does not say who may join. |
 | Its words in your language; it sees when the game's error window opens | Hook on `ui.errorWindow`. | Uses 2 functions of the game. |
 
 Without touching the game's code or data:
@@ -147,14 +147,14 @@ Without touching the game's code or data:
 - Kept items are saved per character
 - A voice line when you lock an item, and hot reload keeps what was learned
 
-## Find - Base Storage Search 1.2.27
+## Find - Base Storage Search 1.2.28
 
 `find`, in the game
 
 | What it does | Its code in the game | What it does to the game itself |
 |---|---|---|
 | Knows the game's items, their pictures and the recipes you have | Hook on `content.itemRegistryFind`, `ui.commandLoop`, `ui.image`. Takes over calls of `world.iterBegin`. |  |
-| Shift+F opens a search box with suggestions, in your language | Takes over calls of `chat.textInputState`. Hook on `ui.playStateUi`. 1 place without a name in Kiln. | Uses 13 functions of the game. |
+| Shift+F opens a search box with suggestions, in your language | Takes over calls of `chat.textInputState`, `ui.nativeTextLine`. Hook on `ui.playStateUi`. 1 place without a name in Kiln. | Uses 13 functions of the game. |
 | Typing and the mouse go to the search box, not the game |  | Writes typing state and mouse speed. Kiln has no field for the text box's state or the mouse speed. |
 | Also searches from the Skills page | Hook on `skills.treePage`. Takes over calls of `ui.actionHint`, `ui.actionHints`. | Uses 3 functions of the game. |
 | Found chests glow, show through walls and on a compass strip | Takes over calls of `render.instanceStage`, `world.iterNext`. Hook on `render.outlineColour`, `ui.spatialHud`. 1 place without a name in Kiln. | Uses 8 functions of the game. |

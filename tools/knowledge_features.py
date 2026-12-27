@@ -113,7 +113,7 @@ MODS = [
         F("Your hero shouts and the air roars", "53"),
         F("Tells the map mod you are gliding and keeps the flight through a reload", "54-55"),
     ], fns={}),
-    Mod("continue", "continue-enshrouded/mod.json", short="continue", features=[
+    Mod("continue", "../ref-new/continue-enshrouded-1.3.13/mod.json", short="continue", features=[
         F("Starts once, alone or under a loader", "1-3", quiet=True),
         F("Settings and switch in Kiln's launcher and pause menu", "4,37", quiet=True),
         F("Finds the places in the game it needs", "5-8", quiet=True),
@@ -122,8 +122,9 @@ MODS = [
         F("Remembers the last server or world you played", "24-26,38"),
         F("Joins your last server, typing its saved password for you", "27-30", writes=["the menu's commands"],
           own="the game's menu takes them no other way. The password is never in the adapter's log or report"),
-        F("Loads your last world", "31-32", writes=["the menu's commands"],
-          own="Kiln has no name for starting a world from the menu"),
+        F("Loads your last world, hosted for the same people as before", "31-32",
+          writes=["the menu's commands", "the game's Session Mode setting"],
+          own="Kiln's Client.Sessions starts a world too, but does not say who may join"),  # session_mode.h
         F("Its words in your language; it sees when the game's error window opens", "33-36"),
         F("Asks a saved server for its name before joining", "39-40"),
     ]),
@@ -196,13 +197,14 @@ MODS = [
         5: ["ui.dispatchCommand"], 6: ["ui.dispatchCommand"], 7: ["ui.dispatchCommand"], 8: ["ui.dispatchCommand"],
         23: ["chat.chatLogAdd"], 30: ["items.quickStack"],
     }),
-    Mod("find-enshrouded", "find-enshrouded/mod.json", short="find", features=[
+    Mod("find-enshrouded", "../ref-new/find-enshrouded-1.2.28/mod.json", short="find", features=[
         F("Finds the places and fields in the game it needs", "1-3", quiet=True),
         F("Knows the game's items, their pictures and the recipes you have", "6,21,36-38"),
         F("Shift+F opens a search box with suggestions, in your language", "4,7,15-18,44-46",
           # ui.cpp:823-828,973-990,1021-1024
           calls=["skills.uiLayerBegin", "skills.uiLayerEnd", "ui.uiScopeOpen", "ui.childFrame", "ui.frameEnd",
                  "ui.nativeTextLine", "ui.nativeTextDraw"],
+          redirects=["ui.nativeTextLine"],  # ui.cpp:233-253: where the game put each line
           also=["ui.editTextSet", "ui.closeKeyboard", "ui.frameSetSize", "ui.nineSlice"]),
         F("Typing and the mouse go to the search box, not the game", "19-20,39-40,42",
           writes=["typing state", "mouse speed"], own="Kiln has no field for the text box's state or the mouse speed"),

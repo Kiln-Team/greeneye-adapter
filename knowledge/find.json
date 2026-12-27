@@ -2,7 +2,7 @@
  "format": 1,
  "id": "find",
  "name": "Find - Base Storage Search",
- "version": "1.2.27",
+ "version": "1.2.28",
  "side": "client",
  "writes": [
   {
@@ -92,6 +92,10 @@
     {
      "id": "ui.nativeTextLine",
      "how": "called"
+    },
+    {
+     "id": "ui.nativeTextLine",
+     "how": "one call redirected"
     },
     {
      "id": "ui.playStateUi",

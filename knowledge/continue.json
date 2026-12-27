@@ -2,11 +2,15 @@
  "format": 1,
  "id": "continue",
  "name": "Continue",
- "version": "1.3.12",
+ "version": "1.3.13",
  "side": "client",
  "writes": [
   {
    "name": "the menu's commands",
+   "side": "client"
+  },
+  {
+   "name": "the game's Session Mode setting",
    "side": "client"
   }
  ],
@@ -154,15 +158,16 @@
    "own": "the game's menu takes them no other way. The password is never in the adapter's log or report"
   },
   {
-   "what": "Loads your last world",
+   "what": "Loads your last world, hosted for the same people as before",
    "side": "client",
    "kinds": {
     "state-write": 2
    },
    "writes": [
-    "the menu's commands"
+    "the menu's commands",
+    "the game's Session Mode setting"
    ],
-   "own": "Kiln has no name for starting a world from the menu"
+   "own": "Kiln's Client.Sessions starts a world too, but does not say who may join"
   },
   {
    "what": "Its words in your language; it sees when the game's error window opens",
