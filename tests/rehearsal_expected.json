@@ -23,10 +23,9 @@
         "codeChanges": 4,
         "notFound": 1,
         "routes": {
-          "call site": 2,
           "function": 10,
           "hook chain": 1,
-          "named call": 7,
+          "named call": 9,
           "other DLL": 2
         },
         "status": "started",
@@ -46,10 +45,10 @@
         "codeChanges": 1,
         "notFound": 1,
         "routes": {
-          "call site": 15,
+          "call site": 3,
           "function": 5,
           "hook chain": 3,
-          "named call": 7,
+          "named call": 19,
           "other DLL": 2
         },
         "status": "started",
@@ -134,10 +133,10 @@
         "codeChanges": 7,
         "notFound": 2,
         "routes": {
-          "call site": 2,
+          "call site": 1,
           "function": 26,
           "hook chain": 3,
-          "named call": 20,
+          "named call": 21,
           "other DLL": 2,
           "own jump": 1
         },
@@ -164,9 +163,8 @@
         "codeChanges": 4,
         "notFound": 1,
         "routes": {
-          "call site": 2,
           "function": 7,
-          "named call": 5,
+          "named call": 7,
           "other DLL": 2
         },
         "status": "started",
@@ -186,10 +184,10 @@
         "codeChanges": 1,
         "notFound": 1,
         "routes": {
-          "call site": 15,
+          "call site": 3,
           "function": 5,
           "hook chain": 3,
-          "named call": 7,
+          "named call": 19,
           "other DLL": 2
         },
         "status": "started",
@@ -274,10 +272,10 @@
         "codeChanges": 7,
         "notFound": 2,
         "routes": {
-          "call site": 2,
+          "call site": 1,
           "function": 26,
           "hook chain": 3,
-          "named call": 20,
+          "named call": 21,
           "other DLL": 2,
           "own jump": 1
         },
@@ -316,10 +314,9 @@
       "codeChanges": 4,
       "notFound": 1,
       "routes": {
-        "call site": 2,
         "function": 10,
         "hook chain": 1,
-        "named call": 7,
+        "named call": 9,
         "other DLL": 2
       },
       "status": "started",
@@ -339,10 +336,10 @@
       "codeChanges": 1,
       "notFound": 1,
       "routes": {
-        "call site": 15,
+        "call site": 3,
         "function": 5,
         "hook chain": 3,
-        "named call": 7,
+        "named call": 19,
         "other DLL": 2
       },
       "status": "started",
@@ -434,10 +431,10 @@
       "codeChanges": 7,
       "notFound": 2,
       "routes": {
-        "call site": 2,
+        "call site": 1,
         "function": 26,
         "hook chain": 3,
-        "named call": 20,
+        "named call": 21,
         "other DLL": 2,
         "own jump": 1
       },
