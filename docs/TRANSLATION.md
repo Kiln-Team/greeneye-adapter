@@ -163,7 +163,7 @@ Without touching the game's code or data:
 | Knows your base, what is in every chest and what you have unlocked |  | Uses 3 functions of the game. |
 | In a fight and outside your bases the shortcut stays the game's, with a short line on screen |  | Uses 1 function of the game. |
 
-## Greeneye's Autoloot 1.5.0
+## Greeneye's Autoloot 1.5.1
 
 `auto-loot`, in the game and on the server
 

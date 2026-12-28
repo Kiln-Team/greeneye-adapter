@@ -221,7 +221,7 @@ MODS = [
     ], fns={
         30: ["render.instanceStage"],
     }),
-    Mod("greeneyes-autoloot-enshrouded", "../ref-new/greeneyes-autoloot-enshrouded-1.5.0/mod.json", short="autoloot", features=[
+    Mod("greeneyes-autoloot-enshrouded", "../ref-new/greeneyes-autoloot-enshrouded-1.5.1/mod.json", short="autoloot", features=[
         F("Finds the places, fields and tables in the game it needs", "1-3", quiet=True),
         F("Loots corpses, chests, plants and objects around you by itself", "4,10-16",
           also=["world.entity*", "items.*"], calls=["items.componentMapFind"]),  # ecs.cpp:17-18
