@@ -147,7 +147,7 @@ Without touching the game's code or data:
 - Kept items are saved per character
 - A voice line when you lock an item, and hot reload keeps what was learned
 
-## Find - Base Storage Search 1.2.29
+## Find - Base Storage Search 1.2.30
 
 `find`, in the game
 
@@ -246,7 +246,7 @@ Without touching the game's code or data:
 
 - The view from home is kept on disk; other mods can show the portals; settings in Kiln
 
-## The Worst Map Mod 1.5.1
+## The Worst Map Mod 1.5.3
 
 `unlock-map-markers`, in the game
 

@@ -197,7 +197,7 @@ MODS = [
         5: ["ui.dispatchCommand"], 6: ["ui.dispatchCommand"], 7: ["ui.dispatchCommand"], 8: ["ui.dispatchCommand"],
         23: ["chat.chatLogAdd"], 30: ["items.quickStack"],
     }),
-    Mod("find-enshrouded", "../ref-new/find-enshrouded-1.2.29/mod.json", short="find", features=[
+    Mod("find-enshrouded", "../ref-new/find-enshrouded-1.2.30/mod.json", short="find", features=[
         F("Finds the places and fields in the game it needs", "1-3", quiet=True),
         F("Knows the game's items, their pictures and the recipes you have", "6,21,36-38"),
         F("Shift+F opens a search box with suggestions, in your language", "4,7,15-18,44-46",
@@ -319,7 +319,7 @@ MODS = [
         55: ["render.projectionDescription", "render.projectionMatrix"],
         62: ["render.renderScale", "render.mipSolver"],
     }),
-    Mod("worst-map-mod", "../ref-new/worst-map-mod-enshrouded-1.5.1/mod.json", short="worst-map", notes=[
+    Mod("worst-map-mod", "../ref-new/worst-map-mod-enshrouded-1.5.3/mod.json", short="worst-map", notes=[
         "It finds some of the places it patches by searching the game's code in memory. Where Kiln or the adapter has "
         "changed those bytes, it does not find the place and switches that feature off.",
     ], features=[

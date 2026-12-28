@@ -2,7 +2,7 @@
  "format": 1,
  "id": "find",
  "name": "Find - Base Storage Search",
- "version": "1.2.29",
+ "version": "1.2.30",
  "side": "client",
  "writes": [
   {

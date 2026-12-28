@@ -90,6 +90,10 @@ localRender.lights.reach.max
 localRender.lights.reach.min
 localRender.outlines
 localRender.overlayOpen
+localRender.views.live
+localRender.views.open
+localRender.views.requested
+localRender.views.room
 localScreen.playing
 localScreen.ready
 localSurfaces.state
