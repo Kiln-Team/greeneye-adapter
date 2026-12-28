@@ -6,7 +6,7 @@
 
 [How it works](docs/how-it-works.md) · [What each mod does](docs/TRANSLATION.md) · [Building](docs/building.md) · [Changes](CHANGELOG.md) · [Get Kiln](https://frostdev.io/kiln) · [Kiln Discord](https://discord.gg/7pjr8SMTfU)
 
-> **In development, nothing to download yet.** It needs Kiln 1.0, which isn't out. The start of all 11 mods with a part in the player's game is tested against the game's own file, and 7 of them on a real dedicated server. Nobody has played with it yet.
+> **In development, nothing to download yet.** It needs Kiln 1.0, which isn't out. The start of all 12 mods is tested against the game's own file, and 7 of them ran on a real dedicated server. Nobody has played with it yet.
 
 ## What it does
 
