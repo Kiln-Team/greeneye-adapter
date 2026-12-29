@@ -250,7 +250,7 @@ if instance_file.is_file():
                      "quick-deposit": {"world.currentEntityId", "gameplay.emitEvent"},
                      "auto-loot": {"world.entityRecord"}}.items():
         check(not ids.intersection(c["id"] for c in docs[mid]["calls"]), f"{mid} excludes lookups and unused code")
-    for mid, version in (("auto-loot", "1.5.1"), ("deshrouded", "1.1.0"), ("hd-map", "1.3.5"), ("unlock-map-markers", "1.5.3")):
+    for mid, version in (("auto-loot", "1.5.1"), ("deshrouded", "1.1.0"), ("hd-map", "1.4.1"), ("unlock-map-markers", "1.5.5")):
         check(docs[mid]["version"] == version, f"{mid} source version {version}")
     for mid in ("air-time", "unlock-map-markers"):
         check({f"localCamera[*].position.{axis}" for axis in "xyz"} <= in_place_refs[mid], f"{mid} shifts camera output")

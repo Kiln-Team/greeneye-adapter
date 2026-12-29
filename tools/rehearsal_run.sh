@@ -117,7 +117,7 @@ PY
 run_args=(exec "$wt")
 [[ $dirty == 1 ]] && run_args+=(--dirty)
 # A real requirement, not a preference: this starts other people's DLLs, so only on a rented machine that is thrown
-# away, never on the owner's PC or win1. tests/rehearsal.sh refuses both too.
+# away, never on a personal PC. tests/rehearsal.sh refuses both too.
 run_args+=(--need wine --need xwin --avoid pc --avoid win1)
 if [[ -n $result_dir ]]; then
     mkdir -p "$result_dir"

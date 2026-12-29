@@ -117,6 +117,10 @@
      "how": "called"
     },
     {
+     "id": "ui.drawNine",
+     "how": "called"
+    },
+    {
      "id": "ui.fancyBox",
      "how": "called"
     },
@@ -328,6 +332,10 @@
   },
   {
    "id": "ui.drawImageRef",
+   "side": "client"
+  },
+  {
+   "id": "ui.drawNine",
    "side": "client"
   },
   {

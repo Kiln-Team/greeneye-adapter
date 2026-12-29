@@ -102,7 +102,7 @@ Without touching the game's code or data:
 | The Shroud of a destroyed root stays gone, its own patch or the whole area round it | Takes over calls of `build.tilePoll`, `world.shroudSet`, `world.shroudUpdate`. Hook on `build.voxelWorldUpdate`, `saves.checkHeader`, `saves.start`. | Writes the Shroud. Uses 2 functions of the game. Kiln's ShroudPatches keeps one root's own patch clear, not the whole area round it. |
 | The World Map and the minimap show the cleared areas without Shroud | Takes over calls of `ui.mapPictureCopy`, `ui.mapPicture`. |  |
 | No Shroud at all also hides the text under the timer and silences the Shroud's sounds | Takes over calls of `ui.hudShroudMessage`, `ui.playSoundPaused`, `ui.playSound`. |  |
-| A menu in the game's look, opened with a key, that keeps the mouse and keys | Hook on `ui.playStateUi`. | Writes key hints. Uses 17 functions of the game. |
+| A menu in the game's look, opened with a key, that keeps the mouse and keys | Hook on `ui.playStateUi`. | Writes key hints. Uses 18 functions of the game. |
 
 Without touching the game's code or data:
 
@@ -181,7 +181,7 @@ Without touching the game's code or data:
 | A ring shows the pickup radius on the ground |  | Uses 6 functions of the game. |
 | The loot window says why something was left | Takes over calls of `ui.frameEnd`, `ui.itemView`. | Uses 1 function of the game. |
 
-## HD Map and Minimap 1.3.5
+## HD Map and Minimap 1.4.1
 
 `hd-map`, in the game
 
@@ -217,7 +217,7 @@ Without touching the game's code or data:
 | What it does | Its code in the game | What it does to the game itself |
 |---|---|---|
 | A light on your character and on other players | Takes over calls of `players.isLocalPlayer`, `render.instanceStage`, `world.iterNext`. | Uses 4 functions of the game. |
-| A settings panel in the game's look that keeps the mouse and keys | Hook on `ui.playStateUi`. | Writes key hints. Uses 17 functions of the game. |
+| A settings panel in the game's look that keeps the mouse and keys | Hook on `ui.playStateUi`. | Writes key hints. Uses 18 functions of the game. |
 
 Without touching the game's code or data:
 
@@ -246,7 +246,7 @@ Without touching the game's code or data:
 
 - The view from home is kept on disk; other mods can show the portals; settings in Kiln
 
-## The Worst Map Mod 1.5.3
+## The Worst Map Mod 1.5.5
 
 `unlock-map-markers`, in the game
 
@@ -262,10 +262,10 @@ Without touching the game's code or data:
 | Chat lines of the mod's own protocol stay out of the chat | Hook on `chat.chatLogAdd`. |  |
 | Outlines show chests and veins through walls | Takes over calls of `render.instanceStage`, `world.iterNext`. 2 places without a name in Kiln. | Uses 8 functions of the game. |
 | Wells and barrels you build show as water | Takes over calls of `world.iterBegin`. |  |
-| A live 3D view and base photos at noon and midnight | Takes over calls of `camera.transform`, `render.projectionMatrix`. Hook on `render.brickFocus`, `render.sceneMesher`. | Writes camera and time of day, light reach and mouse and key input. Only while the view or a photo runs. Kiln's registry shows it as `localCamera.position.x`, `localCamera.position.y`, `localCamera.position.z`, `localCamera.fov`. |
+| A live 3D view and base photos at noon and midnight | Takes over calls of `camera.transform`, `render.projectionMatrix`. Hook on `render.brickFocus`, `render.sceneMesher`. | Writes camera and time of day, light reach, haze and dust and mouse and key input. Only while the view or a photo runs. Kiln's registry shows it as `localCamera.position.x`, `localCamera.position.y`, `localCamera.position.z`, `localCamera.fov`. |
 | Sharper HD map pictures and vein surfaces | 2 places without a name in Kiln. | Changes the game's code. Uses 19 functions of the game and some without a name in Kiln. |
 | The minimap takes the mouse and the controller when you want it |  | Writes mouse speed. Kiln has no field for the mouse speed. |
-| Draws its panels with the game's UI toolkit |  | Writes draw order and the map's edge. Uses 24 functions of the game. |
+| Draws its panels with the game's UI toolkit |  | Writes draw order and the map's edge. Uses 25 functions of the game. |
 | Asks the server, measures the ground and reads quests, lore and your explored map |  | Uses 3 functions of the game. |
 
 Without touching the game's code or data:

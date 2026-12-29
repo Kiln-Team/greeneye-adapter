@@ -2,7 +2,7 @@
  "format": 1,
  "id": "unlock-map-markers",
  "name": "The Worst Map Mod",
- "version": "1.5.3",
+ "version": "1.5.5",
  "side": "client",
  "writes": [
   {
@@ -23,6 +23,10 @@
   },
   {
    "name": "light reach",
+   "side": "client"
+  },
+  {
+   "name": "haze and dust",
    "side": "client"
   },
   {
@@ -424,6 +428,7 @@
    "writes": [
     "camera and time of day",
     "light reach",
+    "haze and dust",
     "mouse and key input"
    ],
    "own": "only while the view or a photo runs"
@@ -582,6 +587,10 @@
     },
     {
      "id": "ui.drawImageSubUv",
+     "how": "called"
+    },
+    {
+     "id": "ui.drawNine",
      "how": "called"
     },
     {
@@ -911,6 +920,10 @@
   },
   {
    "id": "ui.drawImageSubUv",
+   "side": "client"
+  },
+  {
+   "id": "ui.drawNine",
    "side": "client"
   },
   {

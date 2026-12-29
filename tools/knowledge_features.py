@@ -251,7 +251,7 @@ MODS = [
         9: ["items.lootSourceInventory"],  # arealoot.cpp:2862
         21: ["ui.dispatchCommand"], 22: ["net.serverReceive"], 23: ["chat.chatLogAdd"], 28: ["ui.dispatchCommand"],
     }),
-    Mod("hd-map-addon", "../ref-new/hd-map-1.3.5/mod.json", short="hd-map", features=[
+    Mod("hd-map-addon", "../ref-new/hd-map-1.4.1/mod.json", short="hd-map", features=[
         F("Sharper map pictures, switched in Kiln", "1-4"),
         F("Draws the World Map with The Worst Map Mod's own code, so without that mod it uses the same places in the game", "",
           side="client",  # hd-map.dll is the map mod's source with UMM_HD_ONLY; the list is from the rehearsal
@@ -319,7 +319,7 @@ MODS = [
         55: ["render.projectionDescription", "render.projectionMatrix"],
         62: ["render.renderScale", "render.mipSolver"],
     }),
-    Mod("worst-map-mod", "../ref-new/worst-map-mod-enshrouded-1.5.3/mod.json", short="worst-map", notes=[
+    Mod("worst-map-mod", "../ref-new/worst-map-mod-enshrouded-1.5.5/mod.json", short="worst-map", notes=[
         "It finds some of the places it patches by searching the game's code in memory. Where Kiln or the adapter has "
         "changed those bytes, it does not find the place and switches that feature off.",
     ], features=[
@@ -339,7 +339,7 @@ MODS = [
         F("Wells and barrels you build show as water", "34"),
         F("A live 3D view and base photos at noon and midnight", "16-17,45-46,70-71,88",
           fields=CAMERA + [("localCamera.fov", "writes in place")], field_rows="70",  # map_key_panel.cpp:20955,21318
-          writes=["camera and time of day", "light reach", "mouse and key input"],
+          writes=["camera and time of day", "light reach", "haze and dust", "mouse and key input"],
           own="only while the view or a photo runs"),
         F("Sharper HD map pictures and vein surfaces", "12,43-44,58,77", also=["render.*"],
           # hd_pool.inl:56,59,107,252,257. vein_surface.inl:464

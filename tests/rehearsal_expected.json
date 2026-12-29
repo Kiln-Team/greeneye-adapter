@@ -70,7 +70,7 @@
         "notFound": 0,
         "routes": {},
         "status": "started",
-        "version": "1.3.5"
+        "version": "1.4.1"
       },
       "hollow-halls-progression": {
         "codeChanges": 0,
@@ -137,7 +137,7 @@
           "own jump": 1
         },
         "status": "started",
-        "version": "1.5.3"
+        "version": "1.5.5"
       }
     }
   },
@@ -205,7 +205,7 @@
         "notFound": 0,
         "routes": {},
         "status": "started",
-        "version": "1.3.5"
+        "version": "1.4.1"
       },
       "hollow-halls-progression": {
         "codeChanges": 0,
@@ -272,7 +272,7 @@
           "own jump": 1
         },
         "status": "started",
-        "version": "1.5.3"
+        "version": "1.5.5"
       }
     },
     "reloaded": [
@@ -359,7 +359,7 @@
         "own jump": 1
       },
       "status": "started",
-      "version": "1.3.5"
+      "version": "1.4.1"
     },
     "hollow-halls-progression": {
       "codeChanges": 0,
@@ -426,7 +426,7 @@
         "own jump": 1
       },
       "status": "started",
-      "version": "1.5.3"
+      "version": "1.5.5"
     }
   }
 }

@@ -90,7 +90,9 @@ localRender.lights.reach.max
 localRender.lights.reach.min
 localRender.outlines
 localRender.overlayOpen
+localRender.views.actors
 localRender.views.live
+localRender.views.objects
 localRender.views.open
 localRender.views.requested
 localRender.views.room
